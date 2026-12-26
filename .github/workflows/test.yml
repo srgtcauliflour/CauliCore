@@ -40,3 +40,20 @@ jobs:
             build/Release/caulicore.exe
             build/caulicore
           if-no-files-found: error
+  adapter:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: srgtcauliflour/TransferMate
+          ref: ce89a3b59df21a8c38f74dd497f6e0e2e8ced69a
+          path: upstream
+          persist-credentials: false
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTRANSFERMATE_ROOT="$PWD/upstream"
+      - run: cmake --build build --target transfermate_tests
+      - run: ctest --test-dir build -R '^transfermate$' -V
