@@ -111,12 +111,15 @@ async function main(codec=module.exports) {
   const fs = require('node:fs')
   const [cmd,src,dest,...flags] = process.argv.slice(2)
   const packing = cmd==='pack'
-  const allowed = codec.blocks ? ['--no-presets','--fast','--best'] : ['--no-presets']
+  const allowed = ['--no-presets']
+  if (codec.blocks) allowed.push('--fast','--best')
+  if (codec.compareBudgets) allowed.push('--bounded')
   check((packing || cmd==='restore') && src && dest &&
     flags.every(f=>packing && allowed.includes(f)) && new Set(flags).size===flags.length &&
     !(flags.includes('--fast') && flags.includes('--best')),
-    'Expected pack INPUT OUTPUT [--no-presets]'+(codec.blocks?' [--fast | --best]':'')+' or restore INPUT OUTPUT')
-  const options = {presets:!flags.includes('--no-presets'),
+    'Expected pack INPUT OUTPUT [--no-presets]'+(codec.blocks?' [--fast | --best]':'')+
+      (codec.compareBudgets?' [--bounded]':'')+' or restore INPUT OUTPUT')
+  const options = {presets:!flags.includes('--no-presets'),bounded:flags.includes('--bounded'),
     search:flags.includes('--fast')?'fast':flags.includes('--best')?'best':'aligned'}
   check(fs.statSync(src).size <= core.MAX*(packing?1:2),'Input too large')
   const input = fs.readFileSync(src)

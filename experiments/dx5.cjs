@@ -72,9 +72,14 @@ function similar(x) {
 
 // Split a proposal so a source never overlaps its destination. The last
 // piece may borrow bytes from its neighbour to meet the record minimum.
-function references(x) {
+function references(x,bounded) {
   const entries=new Map()
-  for (const span of [...dx4.matches(x),...similar(x)]) {
+  const proposals=[...dx4.matches(x),...similar(x)]
+  // Isolated short hits can still be valuable. Only filter them when the
+  // proposal density exceeds one per 16 KiB (with three free per file).
+  const dense=proposals.length>Math.max(3,Math.ceil(x.length/16384))
+  for (const span of proposals) {
+    if (bounded && dense && span.length<4096) continue
     let {start,length,source}=span
     const cap=Math.min(LIMIT,start-source)
     while (length>=MIN) {
@@ -108,9 +113,11 @@ function referenceBlock(x,start,{length,source}) {
 // Shortest paths over the same candidate cuts, with and without method 6.
 // Try neighbouring cuts and the next two 32 KiB grid points. The grid keeps
 // a literal path available even if every proposed reference is rejected.
-function plan(x,baseline) {
+function plan(x,baseline,bounded,stats) {
   if (!(x instanceof Uint8Array) || !x.length || x.length>MAX) throw Error('Invalid input size')
-  const refs=references(x)
+  // Only cap the incremental work after the complete DX4 baseline.
+  if (bounded && baseline.length*8<=x.length) return {}
+  const refs=references(x,bounded)
   if (!refs.size) return {}
   // Preserve useful portions of a winning DX3/DX4 plan. Only take framing
   // from the locally generated candidate for this same input.
@@ -160,6 +167,23 @@ function plan(x,baseline) {
     for (let j=i+1;j<cuts.length && j<=i+3;j++) ends.add(cuts[j])
     for (const end of ends) {
       if (end-start>LIMIT || (end-start<MIN && end!==x.length)) continue
+      const length=end-start
+      if (bounded) {
+        // Identical independent blocks are already available. A record
+        // costs at least seven bytes, including the smallest possible body.
+        const old=existing.get(start)
+        if (old && old.mode<5 && old.length===length) continue
+        if ([exact,delta].every(paths=>!paths.has(start) ||
+            paths.get(start).cost+7 >= (paths.get(end)?.cost ?? Infinity))) continue
+        if (stats.trialBytes+length>stats.budget) {
+          // Keep a path to the end even after reaching the trial limit.
+          offer({mode:0,width:0,length,body:x.subarray(start,end),cost:6+length})
+          stats.rawFallbacks++
+          continue
+        }
+      }
+      stats.trialBytes+=length
+      stats.trials++
       offer(dx3.leaf(x.subarray(start,end)))
     }
   }
@@ -178,15 +202,30 @@ function plan(x,baseline) {
   return {selective:finish(exact),differential:finish(delta)}
 }
 
+function search(x,baseline,bounded) {
+  const start=performance.now()
+  const stats={budget:bounded ? 2*x.length+LIMIT : null,trials:0,trialBytes:0,rawFallbacks:0}
+  const {selective,differential}=x.length<2*MIN ? {} : plan(x,baseline,bounded,stats)
+  const exact=selective && selective.length<baseline.length ? selective : baseline
+  const selected=differential && differential.length<exact.length ? differential : exact
+  return {baseline,selective,differential,exact,selected,stats,searchMs:performance.now()-start}
+}
 async function compare(x,options={}) {
   const start=performance.now()
   const baseline=await dx4.encode(x,options)
-  const mid=performance.now()
-  const {selective,differential}=x.length<2*MIN ? {} : plan(x,baseline)
-  const exact=selective && selective.length<baseline.length ? selective : baseline
-  const selected=differential && differential.length<exact.length ? differential : exact
-  return {baseline,selective,differential,exact,selected,
-    baselineMs:mid-start,searchMs:performance.now()-mid}
+  const baselineMs=performance.now()-start
+  return {...search(x,baseline,options.bounded===true),baselineMs}
+}
+// Share one baseline when measuring both strategies. Reverse ordering on
+// alternate samples to reduce timing bias.
+async function compareBudgets(x,reverse=false) {
+  const start=performance.now()
+  const baseline=await dx4.encode(x)
+  const result={baselineMs:performance.now()-start}
+  for (const key of reverse ? ['bounded','full'] : ['full','bounded']) {
+    result[key]=search(x,baseline,key==='bounded')
+  }
+  return result
 }
 async function encode(x,options) {
   return (await compare(x,options)).selected
@@ -197,5 +236,5 @@ async function decode(packet) {
   return p.subarray(0,3).equals(magic) ? dx3.restoreBlocks(p,5) : dx4.decode(p)
 }
 // Keep the path optimiser private so callers cannot inject unrelated packets.
-module.exports={encode,decode,similar,compare}
+module.exports={encode,decode,similar,compare,compareBudgets}
 if (require.main===module) dx2.main(module.exports).catch(e=>{console.error(e.message);process.exitCode=1})

@@ -58,7 +58,29 @@ async function boundary() {
   await assert.rejects(dx5.encode(Buffer.alloc(target.length+1)))
 }
 
+async function checkBudgets() {
+  const {cutoff,fresh:additional}=require('../experiments/budget.cjs')
+  const cases=[Buffer.alloc(0),Buffer.alloc(65536),cutoff['cutoff-pairs'][0],
+    cutoff['cutoff-pairs'][2],fresh['large-revision'][0],additional['clustered-revisions'][2]]
+  let rawFallbacks=0
+  for (const [index,data] of cases.entries()) {
+    const {full,bounded}=await dx5.compareBudgets(data,index%2===1)
+    const expected=2*data.length+65536
+    assert.equal(bounded.stats.budget,expected)
+    assert(bounded.stats.trialBytes<=expected)
+    assert.equal(full.stats.budget,null)
+    assert(bounded.selected.length<=bounded.baseline.length)
+    assert.deepEqual(await dx5.decode(bounded.selected),data)
+    if (bounded.selected.toString('ascii',0,3)==='DX5') native(bounded.selected,data)
+    if (index===1) assert.equal(bounded.stats.trials,0)
+    if (index===2) assert(bounded.stats.trials>0)
+    rawFallbacks+=bounded.stats.rawFallbacks
+  }
+  assert(rawFallbacks>0)
+}
+
 async function run() {
+  await checkBudgets()
   const x=noise(2048,931)
   const y=x.map((v,i)=>v+(i%2 ? 127 : -97))
   const d=y.map((v,i)=>v-x[i])
@@ -115,6 +137,11 @@ async function run() {
     const input=fresh['regular-edits'][0]
     fs.writeFileSync(file('input'),input)
     assert.equal(cli('pack','input','code','--no-presets').status,0)
+    assert.equal(cli('pack','input','limited','--bounded','--no-presets').status,0)
+    assert.deepEqual(fs.readFileSync(file('limited')),await dx5.encode(input,{bounded:true,presets:false}))
+    assert.equal(cli('pack','input','invalid','--bounded','--bounded').status,1)
+    assert.equal(cli('restore','code','invalid','--bounded').status,1)
+    assert(!fs.existsSync(file('invalid')))
     assert.equal(cli('restore','code','out').status,0)
     assert.deepEqual(fs.readFileSync(file('out')),input)
     assert.equal(cli('restore','code','input').status,1)
