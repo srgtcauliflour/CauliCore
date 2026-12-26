@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node tests/smoke.cjs && node tests/vectors.cjs && node tests/lab.cjs && node experiments/d2.cjs --check && node tests/dx2.cjs && node experiments/evaluate.cjs --check && node tests/dx3.cjs && node experiments/blocks.cjs --check && node experiments/search.cjs --check",
+    "test": "node tests/smoke.cjs && node tests/vectors.cjs && node tests/lab.cjs && node experiments/d2.cjs --check && node tests/dx2.cjs && node experiments/evaluate.cjs --check && node tests/dx3.cjs && node experiments/blocks.cjs --check && node experiments/search.cjs --check && node tests/dx4.cjs && node experiments/reuse.cjs --check",
     "lab": "node tools/lab.cjs"
   }
 }

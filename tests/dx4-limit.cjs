@@ -1,0 +1,33 @@
+// Optional 16 MiB check for the last valid 24-bit source offset.
+const assert = require('node:assert/strict')
+const {spawnSync} = require('node:child_process')
+const {MAX} = require('..')
+const dx3 = require('../experiments/dx3.cjs')
+const dx4 = require('../experiments/dx4.cjs')
+const {noise} = require('../experiments/reuse.cjs')
+
+async function run() {
+  assert(process.argv[2],'Pass the dx2_planes executable path')
+  const data=Buffer.alloc(MAX)
+  const tail=noise(1024,831)
+  tail.copy(data,MAX-2048)
+  tail.copy(data,MAX-1024)
+  const packet=dx4.reused(data)
+  const last=[...dx3.records(packet,4)].at(-1)
+  assert.equal(last.source,MAX-2048)
+  assert.equal(last.length,1024)
+  assert.deepEqual(await dx4.decode(packet),data)
+  const native=spawnSync(process.argv[2],[],{input:packet,maxBuffer:MAX+1024})
+  if (native.error) throw native.error
+  assert.equal(native.status,0)
+  assert.deepEqual(native.stdout,data)
+  const invalid=Buffer.from(packet)
+  invalid.writeUIntLE(last.source+1,last.offset,3)
+  await assert.rejects(dx4.decode(invalid))
+  const rejected=spawnSync(process.argv[2],[],{input:invalid})
+  assert.equal(rejected.status,1)
+  assert.equal(rejected.stdout.length,0)
+  await assert.rejects(dx4.encode(Buffer.alloc(MAX+1)))
+  console.log('PASS 16 MiB DX4 output, last valid source and overlap rejection')
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

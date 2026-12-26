@@ -4,7 +4,7 @@ const {deflateSync,inflateSync} = require('node:zlib')
 const {MAX} = require('..')
 const dx2 = require('./dx2.cjs')
 const {boundaries} = require('./boundaries.cjs')
-const magic = Buffer.from('DX3')
+const magic = Buffer.from('DX3'), copyMagic = Buffer.from('DX4')
 const hash = data => createHash('sha256').update(data).digest()
 const HEADER = 40, RECORD = 6, MIN = 1024, MAX_BLOCK = 65536
 function check(ok) {
@@ -50,8 +50,28 @@ function blocks(x,search='aligned') {
   check(search==='aligned' || search==='fast')
   check(x instanceof Uint8Array && x.length>0 && x.length<=MAX)
   const minimum=x.length<=65536 ? MIN : x.length<=2097152 ? 4096 : 16384
+  const nodes=[]
+  for (let i=0;i<x.length;i+=MAX_BLOCK) {
+    const region=x.subarray(i,i+MAX_BLOCK)
+    if (search==='aligned') {
+      nodes.push(plan(region,MAX_BLOCK,minimum))
+      continue
+    }
+    const cuts=boundaries(region)
+    if (x.length<=MAX_BLOCK && !cuts.length) return null
+    let start=0
+    for (const end of [...cuts,region.length]) {
+      nodes.push(leaf(region.subarray(start,end)))
+      start=end
+    }
+  }
+  return assemble(x,nodes)
+}
+
+// Shared framing. Only the experimental DX4 writer may emit a copy record.
+function assemble(x,nodes,version=3) {
   const header=Buffer.alloc(HEADER)
-  magic.copy(header)
+  header.write(version===4 ? 'DX4' : 'DX3')
   header.writeUInt32LE(x.length,4)
   hash(x).copy(header,8)
   const parts=[header]
@@ -68,25 +88,12 @@ function blocks(x,search='aligned') {
     record.writeUInt16LE(node.body.length-1,4)
     parts.push(record,node.body)
   }
-  for (let i=0;i<x.length;i+=MAX_BLOCK) {
-    const region=x.subarray(i,i+MAX_BLOCK)
-    if (search==='aligned') {
-      emit(plan(region,MAX_BLOCK,minimum))
-      continue
-    }
-    const cuts=boundaries(region)
-    if (x.length<=MAX_BLOCK && !cuts.length) return null
-    let start=0
-    for (const end of [...cuts,region.length]) {
-      emit(leaf(region.subarray(start,end)))
-      start=end
-    }
-  }
+  for (const node of nodes) emit(node)
   return Buffer.concat(parts)
 }
 
-function* records(p) {
-  check(p.length>=HEADER && p.subarray(0,3).equals(magic) && p[3]===0)
+function* records(p,version=3) {
+  check(p.length>=HEADER && p.subarray(0,3).equals(version===4 ? copyMagic : magic) && p[3]===0)
   const n=p.readUInt32LE(4)
   check(n>0 && n<=MAX)
   let offset=HEADER, start=0
@@ -97,8 +104,15 @@ function* records(p) {
     offset+=RECORD
     check(length<=n-start && (length>=MIN || start+length===n))
     check(bytes<=p.length-offset && (mode===0 ? bytes===length : bytes<length))
-    check(mode<=4 && (mode===0 || mode===4 ? width===0 : width>0 && width<=64 && width<length))
-    yield {mode,width,length,bytes,offset,start}
+    const record={mode,width,length,bytes,offset,start}
+    if (mode===5) {
+      check(version===4 && width===0 && bytes===3 && length>=MIN)
+      record.source=p.readUIntLE(offset,3)
+      check(record.source+length<=start)
+    } else {
+      check(mode<=4 && (mode===0 || mode===4 ? width===0 : width>0 && width<=64 && width<length))
+    }
+    yield record
     start+=length
     offset+=bytes
   }
@@ -109,12 +123,17 @@ async function decode(packet) {
   check(packet instanceof Uint8Array && packet.length<=2*MAX)
   const p=Buffer.from(packet.buffer,packet.byteOffset,packet.byteLength)
   if (!p.subarray(0,3).equals(magic)) return dx2.decode(p)
+  return restoreBlocks(p,3)
+}
+
+function restoreBlocks(p,version) {
   // Validate the full table before allocating the target or inflating any block.
-  const index=[...records(p)]
+  const index=[...records(p,version)]
   const out=Buffer.alloc(p.readUInt32LE(4))
-  for (const {mode,width,length,bytes,offset,start} of index) {
+  for (const {mode,width,length,bytes,offset,start,source} of index) {
     const body=p.subarray(offset,offset+bytes)
-    if (!mode) body.copy(out,start)
+    if (mode===5) out.copy(out,start,source,source+length)
+    else if (!mode) body.copy(out,start)
     else {
       const {buffer,engine}=inflateSync(body,{maxOutputLength:length,info:true})
       check(engine.bytesWritten===bytes && buffer.length===length)
@@ -137,5 +156,5 @@ async function encode(x,options) {
   }
   return best
 }
-module.exports={encode,decode,blocks,records}
+module.exports={encode,decode,blocks,records,leaf,assemble,restoreBlocks}
 if (require.main===module) dx2.main(module.exports).catch(e=>{console.error(e.message);process.exitCode=1})

@@ -1,4 +1,4 @@
-/* Test-only DX2 transform peer and DX3 block reader. No preset support or FC1 mode allocation.
+/* Test-only DX2 transform peer and DX3/DX4 block reader. No preset support or FC1 mode allocation.
    stdin -> stdout. With two arguments, encode the requested mode and width.
    Without arguments, decode a single packet. */
 #include "digest.h"
@@ -60,7 +60,7 @@ static size_t block_length(const uint8_t *p) {
     return 1u + p[0] + 256u*p[1];
 }
 
-/* DX3 uses one digest for the complete file. Stage all output until it passes. */
+/* DX3 and DX4 use one digest for the complete file. Stage all output until it passes. */
 static int decode_blocks(const uint8_t *p, size_t size) {
     if (size < 40 || p[3] != 0) return 1;
     size_t n = 0;
@@ -76,10 +76,15 @@ static int decode_blocks(const uint8_t *p, size_t size) {
         size_t len = block_length(p+pos+2), bytes = block_length(p+pos+4);
         pos += 6;
         if (len > n-at || (len < 1024 && len != n-at) || bytes > size-pos) goto done;
-        if (mode == 0 || mode == 4) {
+        if (mode == 0 || mode == 4 || mode == 5) {
             if (width) goto done;
         } else if (!valid(mode,width,len)) goto done;
-        if (mode == 0) {
+        if (mode == 5) {
+            if (p[2] != '4' || bytes != 3 || len < 1024) goto done;
+            size_t source = p[pos] + 256u*p[pos+1] + 65536u*p[pos+2];
+            if (source > at || len > at-source) goto done;
+            memcpy(x+at,x+source,len);
+        } else if (mode == 0) {
             if (bytes != len) goto done;
             memcpy(x+at,p+pos,len);
         } else {
@@ -103,7 +108,7 @@ done:
 }
 
 static int decode(const uint8_t *p, size_t size) {
-    if (size >= 3 && !memcmp(p,"DX3",3)) return decode_blocks(p,size);
+    if (size >= 3 && (!memcmp(p,"DX3",3) || !memcmp(p,"DX4",3))) return decode_blocks(p,size);
     if (size <= HEADER || memcmp(p,"DX2",3)) return 1;
     size_t n = 0;
     for (unsigned i = 0; i < 4; i++) n |= (size_t)p[4+i] << (8*i);
