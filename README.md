@@ -88,3 +88,15 @@ node experiments/evaluate.cjs
 ~~~
 
 The experimental tool tries reversible byte grouping and prediction, checks the result byte for byte before saving, and prints the selected format. It keeps FC1 on ties. Omit `--no-presets` to include three experimental dictionaries. The final command prints [per-file results](RESULTS.md#dx2-binary-transforms-and-compact-presets) as JSON. No app, reference file or network is required. DX2 is a binary research format and may change.
+
+## Try block selection
+
+Use the experimental Node 20+ CLI for mixed binary files up to 16 MiB. Use fresh output paths and keep your original.
+
+~~~sh
+node experiments/dx3.cjs pack input.bin trial.bin
+node experiments/dx3.cjs restore trial.bin copy.bin
+node experiments/blocks.cjs
+~~~
+
+The sender compares complete FC1, DX2 and DX3 packets and verifies the chosen one before saving it. A DX3 packet can use a different method for each part of the file. The experimental reader accepts all three standalone formats. Use this checkout on both devices. The standard CLI and browser lab still require FC1. The optional `--no-presets` flag on pack skips DX2 preset trials. The final command prints [benchmark results](RESULTS.md#dx3-block-selection) as JSON. Expect extra encoding time even if the whole-file result wins.

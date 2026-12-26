@@ -69,3 +69,44 @@ The [C test peer](experiments/planes.c) independently encodes and decodes method
 cc -O2 -std=c11 -Isrc experiments/planes.c src/digest.c -lz -o dx2_planes
 node tests/planes.cjs ./dx2_planes
 ~~~
+
+## DX3 block selection
+
+[The experiment](experiments/dx3.cjs) compares the smallest complete whole-file packet from the DX2 selector (including FC1) with a packet containing independent blocks. Each trial counts the header, every block record and the compressed stream framing. Ties retain the whole-file result. No references or installation of new dictionaries are needed.
+
+Run `node experiments/blocks.cjs` for [synthetic inputs](experiments/blocks.cjs), digests, per-file results, forced block layouts and timings. The previous eleven examples all retained their whole-file packets (26,050 bytes total versus 26,229 with forced blocks). The eight new examples include five mixtures and three controls. All 19 restored exactly with both forced blocks and automatic selection.
+
+| Fresh synthetic data | Original | Whole file | Forced blocks | Selected | Saved vs whole |
+|---|---:|---:|---:|---:|---:|
+| Aligned samples and noise | 24,576 | 8,433 | 8,365 | 8,365 | 68 |
+| Unaligned samples, log and noise | 19,301 | 5,920 | 5,900 | 5,900 | 20 |
+| Log, compressed bytes and samples | 59,703 | 34,717 | 33,712 | 33,712 | 1,005 |
+| Changing record widths | 49,152 | 321 | 308 | 308 | 13 |
+| Long mixed file | 218,853 | 78,399 | 76,413 | 76,413 | 1,986 |
+| Uniform log | 21,377 | 1,678 | 1,683 | 1,678 | 0 |
+| Pseudorandom | 65,539 | 65,579 | 65,591 | 65,579 | 0 |
+| Repeated noise | 48,376 | 6,096 | 6,533 | 6,096 | 0 |
+| Total | 506,877 | 201,143 | 198,505 | 198,051 | 3,092 |
+
+The 1.54% reduction on the fresh set is workload-specific. Two examples account for 2,991 of the 3,092 bytes saved. Plain production FC1 totalled 203,267 bytes. Repeated noise illustrates the cost of losing history across boundaries.
+
+Two Linux x64 runs on an AMD EPYC 9V45 with Node 24.24.0 reproduced all block layouts. Whole-file encoding on the fresh set took 123–141 ms. Additional block search took 518–529 ms, excluding subsequent verification. The first benchmark process peaked at 154,796 KiB including both sets and test overhead. These are local measurements.
+
+### Reproduce the boundary check
+
+Use the same C test peer as DX2. The second command below is an optional slow test for the 16 MiB limit.
+
+~~~sh
+node tests/dx3.cjs build/dx2_planes
+node tests/dx3-limit.cjs build/dx2_planes
+~~~
+
+With alternating 64 KiB regions of generated samples and noise, the C and JS readers restored all 16,777,216 bytes from 256 blocks. Whole-file encoding won by 18,786 bytes (8,395,846 versus 8,414,632). On one run, whole-file encoding took 5.09 s and block search added 6.83 s. Node process peak RSS was 280,876 KiB including test buffers. The encoder rejected an input one byte over the cap. Whole buffers remain a constraint for mobile use.
+
+### Private DX3 layout
+
+A 40-byte header holds ASCII DX3, one reserved zero byte, a little-endian uint32 target length (1 through 16 MiB in bytes), and the SHA-256 digest of the target. Empty files use FC1. Records follow until the packet ends. Each record precedes its payload and contains a one-byte method, one-byte width, little-endian uint16 original length minus one and little-endian uint16 payload length minus one. Both lengths therefore cover 1 through 65,536. Only the last record may restore fewer than 1,024 bytes.
+
+Method 0 carries exactly the raw bytes. Method 4 carries a single zlib stream of the original bytes. Both require zero width. Methods 1–3 use the DX2 plane transforms with a width from 1 to 64 smaller than the block length. History restarts at zero in each block. Compressed bodies must be shorter than the original block, consume their entire stream and inflate to exactly the declared length. Both readers check the complete length and final digest before returning bytes.
+
+The encoder compares each 64 KiB region with its recursively halved alternatives, including six bytes per record. It keeps the larger span on equal cost. The smallest search spans are 1 KiB for inputs up to 64 KiB, 4 KiB through 2 MiB, then 16 KiB. A partial last span is allowed. Files up to 1 KiB skip the search. This search considers aligned cuts only. Record boundaries are explicit so the decoder never repeats the search.
