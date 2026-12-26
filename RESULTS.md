@@ -180,3 +180,71 @@ The reuse pass indexes one anchor every 256 bytes in 131,072 slots (512 KiB). It
 DX4 changes the three-byte magic to ASCII DX4 and adds method 5 to the [DX3 layout](#private-dx3-layout). The width must be zero. The payload is exactly three bytes encoding an unsigned little-endian absolute source offset into the reconstructed file. Each copy costs nine bytes including its record. The restored length is 1,024 through 65,536 bytes. The entire source must end at or before the current output position. No forward or overlapping copies are allowed. Earlier reconstructed copies may themselves be sources. The file length and digest must match before bytes are released.
 
 Run `node tests/dx4.cjs build/dx2_planes` for C and JS, then `node tests/dx4-limit.cjs build/dx2_planes` for the optional 16 MiB check. Both readers accepted the last possible source for a 1 KiB copy and rejected moving it one byte forward. The C peer is a test decoder for DX4. No production format or size cap changed.
+
+## Selective reuse and byte differences
+
+Run `node experiments/differential.cjs` to reproduce the [synthetic comparison](experiments/differential.cjs). The baseline includes every earlier choice through DX4. Selective adds new cuts and a choice of independent compression or exact copying at each proposed match. Differential adds compressed differences to the same search. Each column retains the best earlier complete packet on a tie or loss. No external reference file is used.
+
+| Set | Files | DX4 baseline | Selective | Differential |
+|---|---:|---:|---:|---:|
+| DX2 evaluation | 11 | 26,050 | 26,050 | 26,050 |
+| DX3 mixed | 8 | 196,420 | 196,420 | 196,403 |
+| DX3 unaligned | 7 | 121,670 | 121,664 | 121,664 |
+| DX4 repeats | 7 | 252,100 | 251,908 | 251,171 |
+| Fresh examples | 7 | 361,972 | 361,970 | 348,751 |
+| Total bytes | 40 | 958,212 | 958,012 | 944,039 |
+
+Nine files improved and 31 kept the baseline. Selective planning saved 200 bytes. Differential records saved another 13,973. All 40 selected packets restored exactly. The Node reader handled 18 FC1, six DX2, seven DX3, four DX4 and five DX5 packets. The C test peer also verified all 16 selected DX3–DX5 packets. The earlier edited tile went from 21,204 to 20,375 bytes.
+
+| Fresh synthetic case | Original | DX4 baseline | Selective | Differential |
+|---|---:|---:|---:|---:|
+| Counter and repeated table | 72,697 | 14,764 | 14,762 | 14,762 |
+| Every 64th byte changed | 86,758 | 69,603 | 69,603 | 67,174 |
+| Constant byte offset | 81,992 | 59,003 | 59,003 | 58,692 |
+| Large revision | 174,756 | 113,304 | 113,304 | 102,825 |
+| Sparse runs of edits | 64,582 | 36,130 | 36,130 | 36,130 |
+| Unrelated bytes | 69,071 | 69,111 | 69,111 | 69,111 |
+| Uniform data | 44,007 | 57 | 57 | 57 |
+
+The fresh set improved by 3.65% over DX4. One large revision contributed 10,479 of the 13,221 bytes saved. Similarity alone does not guarantee a win. The sparse-run example retained FC1, and unrelated bytes still incurred the 40-byte header.
+
+On Linux x64, AMD EPYC 9V45, Node 24.24.0 and bundled zlib 1.4-02826db, the 40 files took 4.52 s for the DX4 baseline plus 1.93 s for the additional search. The benchmark process peaked at 166,004 KiB including test buffers. These single-run timings exclude subsequent verification and file I/O. The test data was generated specifically to exercise the codec. Mobile costs and the benefit on typical archives are unknown.
+
+A separate repository check concatenated four real source revisions in commit order (dd11547, 621cd2a, 6db37cd, 3c736d9), with no separators. The first input used only experiments/dx3.cjs. The second used experiments/dx3.cjs, experiments/planes.c and tests/dx3.cjs in that order within each revision. Both restored exactly. FC1 won both comparisons, with 21,111 bytes becoming 2,679 and 68,548 becoming 6,901. These two checks are outside the synthetic totals.
+
+### How the sender chooses regions
+
+[The sender](experiments/dx5.cjs) combines DX4 exact matches with approximate candidates. It indexes six-byte patterns relative to their first byte, sampling the source every 61 bytes to vary alignment with power-of-two records. Each 1 KiB destination window votes on distance to the earlier region. Three votes are required. Adjacent winning runs at the same distance can join. Endpoint refinement looks up to 256 bytes beyond the anchors and stops after twelve consecutive misses. The 262,144-slot index costs 1 MiB. Slots only propose matches. The sender computes every difference from the original bytes.
+
+The planner compares paths through the proposed endpoints, earlier selected block boundaries and a 32 KiB grid. Edges include independent block trials to nearby cuts, longer jumps on the grid, earlier winning records and proposed copies or differences. Costs include six bytes per record. Two shortest-path calculations share these trials. One excludes differences to isolate their contribution. The best path is optimal only among the tested edges. A full DX4 fallback protects against missed matches.
+
+### Private DX5 packet
+
+DX5 retains the DX3 header and record sizes, changes the magic to ASCII DX5 and accepts DX4 exact copies. New method 6 has zero width. The body contains a three-byte little-endian absolute source offset followed by one zlib stream. The body must be shorter than the reconstructed block. The stream must consume all remaining payload bytes and inflate to exactly the block length, from 1,024 through 65,536 bytes.
+
+For each position, the sender subtracts the source byte from the target modulo 256. The reader adds the difference to the corresponding earlier byte modulo 256. The complete source span must end at or before the write position. An earlier reconstructed block can supply the source. Both implementations verify the final length and digest before returning output.
+
+Run `node tests/dx5.cjs build/dx2_planes --limit` after building the C test peer. The independent fixture chains a difference, a copy and a further difference. Tests include 20 malformed packets, a 16 MiB target, the last valid 1 KiB source and an overlap by one byte. Production FC1, D1 and the C ABI remain unchanged.
+
+## Bounded DX5 search
+
+[Run the comparison](experiments/budget.cjs) with `node experiments/budget.cjs`. Both modes share a DX4 result for each file. The experiment alternates which additional search runs first. The size columns count complete selected packets. A trial means one independent block passed to the DX3 method selector during the additional DX5 search. Each such trial can attempt several transforms.
+
+| Synthetic set | Files | Full bytes | Bounded bytes | Full trials | Bounded trials |
+|---|---:|---:|---:|---:|---:|
+| DX2 evaluation | 11 | 26,050 | 26,050 | 10 | 0 |
+| DX3 mixed | 8 | 196,403 | 196,420 | 897 | 30 |
+| DX3 unaligned | 7 | 121,664 | 121,664 | 112 | 13 |
+| DX4 repeats | 7 | 251,171 | 251,171 | 193 | 33 |
+| DX5 edits | 7 | 348,751 | 348,751 | 225 | 43 |
+| Cutoff tests | 7 | 293,040 | 293,044 | 58 | 32 |
+| Additional examples | 6 | 270,761 | 270,761 | 58 | 29 |
+| Total | 53 | 1,507,840 | 1,507,861 | 1,553 | 180 |
+
+The 53 originals totalled 2,940,743 bytes and DX4 used 1,536,101 bytes. All selected packets restored exactly. Bounded search retained 28,240 of the 28,261 bytes saved by full search over DX4. Two examples lost ground, the unaligned mixture by 17 bytes and the periodic control by four. The separate C test peer also reconstructed the 27 bounded selections using DX3, DX4 or DX5.
+
+A preliminary fixed 4 KiB filter missed useful short matches. The final filter keeps isolated short spans and only drops proposals shorter than 4 KiB when their count exceeds the greater of three and the input length divided by 16 KiB rounded up. The cutoff cases were used for tuning. The six additional cases include clusters of two, five and nine revisions, two more pairs and a blank control. These synthetic timings and ratios do not estimate typical personal files.
+
+Bounded mode skips the additional search if DX4 already fits in one eighth of the input size. It skips duplicate independent blocks and paths whose minimum cost cannot improve either result. The sum of independent trial input lengths is capped at twice the original size plus 65,536 bytes per file. Over-budget edges can carry raw bytes to preserve a valid path. This cap excludes the baseline, matching, difference streams and internal transform work. No wire format changes are required.
+
+The shared DX4 pass took 6.016 s. Additional full search took 2.284 s and bounded search took 0.924 s. Adding the common pass gives estimated encoding times of 8.30 s and 6.94 s, a 16.4% reduction. On the mixed set alone, the additional phase fell from 761 ms to 142 ms. These are single-run measurements on Linux x64, AMD EPYC 9V45, Node 24.24.0, bundled zlib 1.4-02826db, excluding verification and file I/O. Peak process RSS was 169,136 KiB for the combined comparison including fixtures.

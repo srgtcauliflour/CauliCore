@@ -133,3 +133,31 @@ node experiments/reuse.cjs
 Packing starts with DX3 `--best`, tries joining adjacent regions, then compares a candidate that reuses earlier bytes. The smallest complete packet wins. The CLI prints its format and verifies it before saving. Only a result using a copy instruction requires DX4. Add `--no-presets` to pack to skip the DX2 dictionary trials. For a quicker search, use DX3 `--fast`. The final command prints the [comparison and costs](RESULTS.md#merging-and-distant-repeats) as JSON.
 
 The experimental Node API exports `encode(input, {presets: true})` and `decode(packet)` from [experiments/dx4.cjs](experiments/dx4.cjs). Both return promises. The standard CLI and browser lab continue to use FC1.
+
+## Try selective reuse and byte differences
+
+Use this experimental sender for a file containing multiple versions of similar data. It can skip an exact match when splitting the surrounding region costs too much. For an edited copy it can send a compressed list of byte differences from an earlier part of the same file. The receiver only needs the packet and this checkout. Both devices can stay offline.
+
+With Node 20+, use a file up to 16 MiB, fresh output paths and a retained original.
+
+~~~sh
+node experiments/dx5.cjs pack input.bin packet.bin
+node experiments/dx5.cjs restore packet.bin restored.bin
+node experiments/differential.cjs
+~~~
+
+The first command compares whole packets, starting with the DX4 selector. It verifies the result before saving. A tie keeps the older candidate. Only the new difference records require DX5. Both sides should use the experimental CLI above. Add `--no-presets` to pack to disable DX2 dictionary trials. The standard CLI and browser lab still require FC1.
+
+The last command prints the [benchmark](RESULTS.md#selective-reuse-and-byte-differences) as JSON. For the experimental Node API, use `await encode(input)` and `await decode(packet)` from [experiments/dx5.cjs](experiments/dx5.cjs). Use `await compare(input)` for candidate sizes and timings. Encoding may take longer even when the original DX4 choice wins.
+
+### Limit extra compression trials
+
+Use `--bounded` on DX5 pack to reduce the work spent trying independent blocks. The full DX5 search remains the default. Both modes first run DX4 and retain that result when the extra trials cannot improve it. The option combines with `--no-presets`. Restore uses the same command for either mode.
+
+~~~sh
+node experiments/dx5.cjs pack input.bin limited.bin --bounded
+node experiments/dx5.cjs restore limited.bin restored.bin
+node experiments/budget.cjs
+~~~
+
+In Node, use `await encode(input, {bounded: true})`. The budget applies to one part of the search. It does not guarantee a runtime or memory ceiling. The final command prints the [size and timing comparison](RESULTS.md#bounded-dx5-search) as JSON.
