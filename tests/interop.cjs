@@ -7,6 +7,7 @@ const f=name=>path.join(dir,name);
 let seed=314;
 function byte(){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;return seed&255}
 async function test(){
+  execFileSync(process.execPath,[require.resolve("./vectors.cjs"),cli],{stdio:"inherit"});
   const modes=new Set(),text=s=>new TextEncoder().encode(s);
   for(let i=0;i<100;i++){
     let x=Uint8Array.from({length:i*127},byte),base=null;
