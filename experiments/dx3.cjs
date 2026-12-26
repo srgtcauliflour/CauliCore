@@ -4,7 +4,8 @@ const {deflateSync,inflateSync} = require('node:zlib')
 const {MAX} = require('..')
 const dx2 = require('./dx2.cjs')
 const {boundaries} = require('./boundaries.cjs')
-const magic = Buffer.from('DX3'), copyMagic = Buffer.from('DX4')
+const magic = Buffer.from('DX3')
+const formats = {3:magic,4:Buffer.from('DX4'),5:Buffer.from('DX5')}
 const hash = data => createHash('sha256').update(data).digest()
 const HEADER = 40, RECORD = 6, MIN = 1024, MAX_BLOCK = 65536
 function check(ok) {
@@ -68,10 +69,10 @@ function blocks(x,search='aligned') {
   return assemble(x,nodes)
 }
 
-// Shared framing. Only the experimental DX4 writer may emit a copy record.
+// Shared framing. DX4 adds copies and DX5 adds compressed byte differences.
 function assemble(x,nodes,version=3) {
   const header=Buffer.alloc(HEADER)
-  header.write(version===4 ? 'DX4' : 'DX3')
+  formats[version].copy(header)
   header.writeUInt32LE(x.length,4)
   hash(x).copy(header,8)
   const parts=[header]
@@ -93,7 +94,7 @@ function assemble(x,nodes,version=3) {
 }
 
 function* records(p,version=3) {
-  check(p.length>=HEADER && p.subarray(0,3).equals(version===4 ? copyMagic : magic) && p[3]===0)
+  check(p.length>=HEADER && p.subarray(0,3).equals(formats[version]) && p[3]===0)
   const n=p.readUInt32LE(4)
   check(n>0 && n<=MAX)
   let offset=HEADER, start=0
@@ -105,8 +106,9 @@ function* records(p,version=3) {
     check(length<=n-start && (length>=MIN || start+length===n))
     check(bytes<=p.length-offset && (mode===0 ? bytes===length : bytes<length))
     const record={mode,width,length,bytes,offset,start}
-    if (mode===5) {
-      check(version===4 && width===0 && bytes===3 && length>=MIN)
+    if (mode===5 || mode===6) {
+      check(width===0 && length>=MIN)
+      check(mode===5 ? version>=4 && bytes===3 : version===5 && bytes>3)
       record.source=p.readUIntLE(offset,3)
       check(record.source+length<=start)
     } else {
@@ -135,10 +137,15 @@ function restoreBlocks(p,version) {
     if (mode===5) out.copy(out,start,source,source+length)
     else if (!mode) body.copy(out,start)
     else {
-      const {buffer,engine}=inflateSync(body,{maxOutputLength:length,info:true})
-      check(engine.bytesWritten===bytes && buffer.length===length)
-      const value=mode===4 ? buffer : dx2.transform(buffer,width,mode-1,true)
-      value.copy(out,start)
+      const stream=mode===6 ? body.subarray(3) : body
+      const {buffer,engine}=inflateSync(stream,{maxOutputLength:length,info:true})
+      check(engine.bytesWritten===stream.length && buffer.length===length)
+      if (mode===6) {
+        for (let i=0;i<length;i++) out[start+i]=out[source+i]+buffer[i]
+      } else {
+        const value=mode===4 ? buffer : dx2.transform(buffer,width,mode-1,true)
+        value.copy(out,start)
+      }
     }
   }
   check(hash(out).equals(p.subarray(8,40)))
