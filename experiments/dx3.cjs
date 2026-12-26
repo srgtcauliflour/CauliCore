@@ -34,20 +34,20 @@ function leaf(x) {
 
 // Optimise over a binary partition tree, including the cost of every record.
 // Ties keep the larger block. Partial tails only occur at the end of the file.
-function plan(x,span,minimum) {
-  if (span>minimum && x.length<=span/2) return plan(x,span/2,minimum)
-  const whole=leaf(x)
+function plan(x,span,minimum,trial) {
+  if (span>minimum && x.length<=span/2) return plan(x,span/2,minimum,trial)
+  const whole=trial(x)
   if (span<=minimum || whole.cost<=2*(RECORD+1)) return whole
-  const left=plan(x.subarray(0,span/2),span/2,minimum)
+  const left=plan(x.subarray(0,span/2),span/2,minimum,trial)
   if (left.cost+RECORD+1>=whole.cost) return whole
-  const right=plan(x.subarray(span/2),span/2,minimum)
+  const right=plan(x.subarray(span/2),span/2,minimum,trial)
   const cost=left.cost+right.cost
   return cost<whole.cost ? {left,right,cost} : whole
 }
 
 // Skip uncut single-region candidates in fast mode. The whole-file selector
 // already tries these transforms with less framing.
-function blocks(x,search='aligned') {
+function blocks(x,search='aligned',trial=leaf) {
   check(search==='aligned' || search==='fast')
   check(x instanceof Uint8Array && x.length>0 && x.length<=MAX)
   const minimum=x.length<=65536 ? MIN : x.length<=2097152 ? 4096 : 16384
@@ -55,14 +55,14 @@ function blocks(x,search='aligned') {
   for (let i=0;i<x.length;i+=MAX_BLOCK) {
     const region=x.subarray(i,i+MAX_BLOCK)
     if (search==='aligned') {
-      nodes.push(plan(region,MAX_BLOCK,minimum))
+      nodes.push(plan(region,MAX_BLOCK,minimum,trial))
       continue
     }
     const cuts=boundaries(region)
     if (x.length<=MAX_BLOCK && !cuts.length) return null
     let start=0
     for (const end of [...cuts,region.length]) {
-      nodes.push(leaf(region.subarray(start,end)))
+      nodes.push(trial(region.subarray(start,end)))
       start=end
     }
   }
@@ -152,13 +152,14 @@ function restoreBlocks(p,version) {
   return out
 }
 
-async function encode(x,options) {
+async function encode(x,options,trial) {
+  trial ??= require('./cache.cjs').createCache(x,leaf,options?.cacheBytes).trial
   const search=options?.search ?? 'aligned'
   check(['aligned','fast','best'].includes(search))
   let best=await dx2.encode(x,options)
   if (x.length<=MIN) return best
   for (const strategy of search==='best' ? ['aligned','fast'] : [search]) {
-    const candidate=blocks(x,strategy)
+    const candidate=blocks(x,strategy,trial)
     if (candidate && candidate.length<best.length) best=candidate
   }
   return best

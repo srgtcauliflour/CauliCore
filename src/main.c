@@ -25,7 +25,7 @@ static int save(const char *name,fc_buf b){
 }
 static int usage(void){
     fprintf(stderr,"CauliCore FC1\n"
-        "  caulicore pack INPUT CODE [--base OLD] [--text] [--no-dict | --legacy]\n"
+        "  caulicore pack INPUT CODE [--base OLD] [--text] [--no-dict | --legacy | --quick]\n"
         "  caulicore repair INPUT CODE WIDTH [--text]\n"
         "  caulicore restore CODE OUTPUT [--base OLD] [--max BYTES]\n"
         "Outputs must be new paths. Width counts target bytes in one changed region.\n");
@@ -42,19 +42,21 @@ int main(int argc,char **argv){
     if(argc<4)return usage();
     int pack=!strcmp(argv[1],"pack"),repair=!strcmp(argv[1],"repair"),restore=!strcmp(argv[1],"restore");
     const char *ref=NULL;
-    int dict=1,legacy=0,txt=0,status=1,e;
+    int dict=1,legacy=0,quick=0,txt=0,status=1,e;
     size_t width=0,limit=FC_MAX;
     if(!pack && !repair && !restore)return usage();
     if(repair && (argc<5 || !parse_size(argv[4],&width)))return usage();
     for(int i=repair?5:4;i<argc;i++){
         if(!restore && !strcmp(argv[i],"--text"))txt=1;
         else if(pack && !strcmp(argv[i],"--no-dict"))dict=0;
+        else if(pack && !strcmp(argv[i],"--quick"))quick=1;
         else if(pack && !strcmp(argv[i],"--legacy"))legacy=1;
         else if(!repair && !strcmp(argv[i],"--base") && i+1<argc)ref=argv[++i];
         else if(restore && !strcmp(argv[i],"--max") && i+1<argc){
             if(!parse_size(argv[++i],&limit))return usage();
         }else return usage();
     }
+    if(quick && (legacy || !dict))return usage();
     fc_buf in={0},base={0},out={0},extra={0};
     if(!load(argv[2],restore?2*FC_MAX:FC_MAX,&in) || (ref && !load(ref,FC_MAX,&base)))goto done;
     if(restore){
@@ -69,6 +71,7 @@ int main(int argc,char **argv){
         printf("Verified %zu bytes\n",out.size);
     }else{
         if(repair)e=fc_repair(in.data,in.size,width,&out);
+        else if(quick)e=fc_quick(in.data,in.size,base.data,base.size,&out);
         else if(legacy)e=fc_pack(in.data,in.size,base.data,base.size,&out);
         else e=fc_adaptive(in.data,in.size,base.data,base.size,dict,&out);
         if(e)goto error;

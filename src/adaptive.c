@@ -57,10 +57,14 @@ static void attempt(fc_buf *best,int mode,const uint8_t *x,size_t n,int step){
         fc_free(best);best->data=temp;best->size=offset+count;
     }else free(temp);
 }
-int fc_adaptive(const uint8_t *x,size_t n,const uint8_t *base,size_t m,int dictionary,fc_buf *out){
+int fc_quick(const uint8_t *x,size_t n,const uint8_t *base,size_t m,fc_buf *out){
     int e=fc_pack(x,n,base,m,out);
+    if(!e && n)attempt(out,FC_Z,x,n,0);
+    return e;
+}
+int fc_adaptive(const uint8_t *x,size_t n,const uint8_t *base,size_t m,int dictionary,fc_buf *out){
+    int e=fc_quick(x,n,base,m,out);
     if(e || !n)return e;
-    attempt(out,FC_Z,x,n,0);
     uint8_t *tmp=malloc(dictionary?2*n:n);
     if(!tmp)return FC_OK; /* Smaller alternatives are optional. */
     for(int stride=1;stride<=4;stride*=2){

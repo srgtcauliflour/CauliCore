@@ -24,6 +24,11 @@ async function test(){
     fs.writeFileSync(f('input'),x);
     if(base)fs.writeFileSync(f('ref'),base);
     const opts=base?['--base','ref']:[];
+    run('pack','input','quick','--quick',...opts,'--text');
+    const quick=c.parseCode(fs.readFileSync(f('quick'),'ascii'));
+    assert([0,1,2,4].includes(quick[3]) && quick.length<=x.length+40, [i,quick[3],quick.length,x.length].join(","));
+    assert(c.equal(await c.restore(quick,base),x));
+    fs.unlinkSync(f('quick'));
     run(blind?'repair':'pack','input','native',...(blind?['32']:opts),'--text');
     const native=c.parseCode(fs.readFileSync(f('native'),'ascii'));
     modes.add(native[3]);

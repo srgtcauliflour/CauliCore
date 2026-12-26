@@ -113,7 +113,7 @@ function referenceBlock(x,start,{length,source}) {
 // Shortest paths over the same candidate cuts, with and without method 6.
 // Try neighbouring cuts and the next two 32 KiB grid points. The grid keeps
 // a literal path available even if every proposed reference is rejected.
-function plan(x,baseline,bounded,stats) {
+function plan(x,baseline,bounded,stats,trial) {
   if (!(x instanceof Uint8Array) || !x.length || x.length>MAX) throw Error('Invalid input size')
   // Only cap the incremental work after the complete DX4 baseline.
   if (bounded && baseline.length*8<=x.length) return {}
@@ -184,7 +184,7 @@ function plan(x,baseline,bounded,stats) {
       }
       stats.trialBytes+=length
       stats.trials++
-      offer(dx3.leaf(x.subarray(start,end)))
+      offer(trial(x.subarray(start,end)))
     }
   }
   function finish(paths) {
@@ -202,19 +202,20 @@ function plan(x,baseline,bounded,stats) {
   return {selective:finish(exact),differential:finish(delta)}
 }
 
-function search(x,baseline,bounded) {
+function search(x,baseline,bounded,trial=dx3.leaf) {
   const start=performance.now()
   const stats={budget:bounded ? 2*x.length+LIMIT : null,trials:0,trialBytes:0,rawFallbacks:0}
-  const {selective,differential}=x.length<2*MIN ? {} : plan(x,baseline,bounded,stats)
+  const {selective,differential}=x.length<2*MIN ? {} : plan(x,baseline,bounded,stats,trial)
   const exact=selective && selective.length<baseline.length ? selective : baseline
   const selected=differential && differential.length<exact.length ? differential : exact
   return {baseline,selective,differential,exact,selected,stats,searchMs:performance.now()-start}
 }
 async function compare(x,options={}) {
   const start=performance.now()
-  const baseline=await dx4.encode(x,options)
+  const cache=require('./cache.cjs').createCache(x,dx3.leaf,options.cacheBytes)
+  const baseline=await dx4.encode(x,options,cache.trial)
   const baselineMs=performance.now()-start
-  return {...search(x,baseline,options.bounded===true),baselineMs}
+  return {...search(x,baseline,options.bounded===true,cache.trial),baselineMs,cache:cache.stats}
 }
 // Share one baseline when measuring both strategies. Reverse ordering on
 // alternate samples to reduce timing bias.

@@ -9,13 +9,13 @@ const magic=Buffer.from('DX4')
 
 // A region has at most nine fragments. Find the cheapest sequence of
 // contiguous groups including every record header. Earlier starts win ties.
-function mergeRegion(x) {
+function mergeRegion(x,trial=dx3.leaf) {
   const ends=[0,...boundaries(x),x.length]
   const best=[{cost:0}]
   for (let end=1;end<ends.length;end++) {
     for (let start=0;start<end;start++) {
       if (best[end] && best[start].cost+7>=best[end].cost) continue
-      const block=dx3.leaf(x.subarray(ends[start],ends[end]))
+      const block=trial(x.subarray(ends[start],ends[end]))
       const cost=best[start].cost+block.cost
       if (!best[end] || cost<best[end].cost) best[end]={cost,start,block}
     }
@@ -70,13 +70,13 @@ function chunkLength(remaining) {
   if (remaining<=LIMIT) return remaining
   return Math.min(LIMIT,remaining-MIN)
 }
-function candidate(x,spans) {
+function candidate(x,spans,trial) {
   const nodes=[]
   let cursor=0
   function literals(end) {
     while (cursor<end) {
       const size=chunkLength(end-cursor)
-      nodes.push(...mergeRegion(x.subarray(cursor,cursor+size)))
+      nodes.push(...mergeRegion(x.subarray(cursor,cursor+size),trial))
       cursor+=size
     }
   }
@@ -93,20 +93,21 @@ function candidate(x,spans) {
   literals(x.length)
   return dx3.assemble(x,nodes,spans.length?4:3)
 }
-function merged(x) {
+function merged(x,trial) {
   if (!(x instanceof Uint8Array) || !x.length || x.length>MAX) throw Error('Invalid input size')
-  return candidate(x,[])
+  return candidate(x,[],trial)
 }
-function reused(x) {
+function reused(x,trial) {
   if (!(x instanceof Uint8Array) || !x.length || x.length>MAX) throw Error('Invalid input size')
   const spans=matches(x)
-  return spans.length ? candidate(x,spans) : null
+  return spans.length ? candidate(x,spans,trial) : null
 }
-async function encode(x,options={}) {
-  let best=await dx3.encode(x,{presets:options.presets,search:'best'})
+async function encode(x,options={},evaluate) {
+  evaluate ??= require('./cache.cjs').createCache(x,dx3.leaf,options.cacheBytes).trial
+  let best=await dx3.encode(x,{presets:options.presets,search:'best'},evaluate)
   if (x.length<=MIN) return best
   for (const trial of [merged,reused]) {
-    const packet=trial(x)
+    const packet=trial(x,evaluate)
     if (packet && packet.length<best.length) best=packet
   }
   return best

@@ -1,0 +1,41 @@
+const assert=require('node:assert/strict')
+const {createCache}=require('../experiments/cache.cjs')
+const dx5=require('../experiments/dx5.cjs')
+const {noise}=require('../experiments/reuse.cjs')
+
+async function run() {
+  const x=noise(9000,356)
+  const raw=body=>({mode:0,body})
+  for (const n of [-1,NaN,1.5,16777217]) assert.throws(()=>createCache(x,raw,n),RangeError)
+  const {trial,stats}=createCache(x,raw,192)
+  const [a,b,c]=[0,1,2].map(i=>x.subarray(i,i+100))
+  trial(a); trial(b); trial(a); trial(c); trial(a); trial(b)
+  assert.equal(stats.hits,2)
+  assert.equal(stats.evictions,2)
+  assert.equal(stats.peakBytes,192)
+  assert.throws(()=>trial(Buffer.from(a)),RangeError)
+  assert.throws(()=>trial(a.subarray(0,0)),RangeError)
+  const tiny=createCache(x,body=>({mode:4,body}),195)
+  tiny.trial(a); tiny.trial(a)
+  assert.equal(tiny.stats.peakBytes,0)
+  const many=createCache(x,raw)
+  for (let i=0;i<1025;i++) many.trial(x.subarray(i,i+1))
+  assert.equal(many.stats.peakEntries,1024)
+  assert.equal(many.stats.evictions,1)
+
+  const view=new Uint8Array(80011).subarray(7,-4)
+  view.set(x)
+  view.set(x,68000)
+  for (const bounded of [true,false]) {
+    const off=await dx5.compare(view,{bounded,cacheBytes:0})
+    const on=await dx5.compare(view,{bounded})
+    assert(on.cache.hits>0 && on.cache.peakBytes<=on.cache.limit)
+    assert.equal(off.cache.hits,0)
+    for (const key of ['baseline','selected','selective','differential','stats'])
+      assert.deepEqual(on[key],off[key])
+    assert.deepEqual(await dx5.decode(on.selected),Buffer.from(view))
+    view[125]++
+  }
+  console.log('PASS cache bounds, eviction, isolation and identical DX5 packets')
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

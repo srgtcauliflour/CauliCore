@@ -14,6 +14,8 @@ enum { FC_RAW, FC_RECIPE, FC_DELTA, FC_REPAIR, FC_Z, FC_D1, FC_D1Z, FC_PREDICT }
 typedef struct { uint8_t *data; size_t size; } fc_buf;
 void fc_free(fc_buf *buf);
 const char *fc_error(int code);
+/* Raw, recipe, optional reference and one ordinary DEFLATE trial. */
+int fc_quick(const uint8_t *data,size_t len,const uint8_t *base,size_t base_len,fc_buf *out);
 int fc_adaptive(const uint8_t *data,size_t len,const uint8_t *base,size_t base_len,int dictionary,fc_buf *out);
 int fc_pack(const uint8_t *data, size_t len, const uint8_t *base, size_t base_len, fc_buf *out);
 int fc_repair(const uint8_t *data, size_t len, size_t width, fc_buf *out);
