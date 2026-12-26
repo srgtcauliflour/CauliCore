@@ -105,19 +105,19 @@ async function decode(packet) {
   return out
 }
 const presets = tables.map(({name,data})=>({name,bytes:data.length,sha256:hash(data).toString('hex')}))
-module.exports = {encode,decode,trials,presets}
+module.exports = {encode,decode,trials,presets,widths,transform,main}
 
-async function main() {
+async function main(codec=module.exports) {
   const fs = require('node:fs')
   const [cmd,src,dest,flag,...rest] = process.argv.slice(2)
   const packing = cmd==='pack'
   check((packing || cmd==='restore') && src && dest && !rest.length &&
     (flag===undefined || (packing && flag==='--no-presets')),
-    'node experiments/dx2.cjs pack INPUT OUTPUT [--no-presets] or restore INPUT OUTPUT')
+    'Expected pack INPUT OUTPUT [--no-presets] or restore INPUT OUTPUT')
   check(fs.statSync(src).size <= core.MAX*(packing?1:2),'Input too large')
   const input = fs.readFileSync(src)
-  const output = packing ? await encode(input,{presets:!flag}) : await decode(input)
-  if (packing) check((await decode(output)).equals(input),'Round trip failed')
+  const output = packing ? await codec.encode(input,{presets:!flag}) : await codec.decode(input)
+  if (packing) check((await codec.decode(output)).equals(input),'Round trip failed')
   fs.writeFileSync(dest,output,{flag:'wx'})
   console.log(packing ? output.toString('ascii',0,3) : 'Verified',output.length,'bytes')
 }

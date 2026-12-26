@@ -1,4 +1,4 @@
-/* Test-only DX2 transform peer. No preset support or FC1 mode allocation.
+/* Test-only DX2 transform peer and DX3 block reader. No preset support or FC1 mode allocation.
    stdin -> stdout. With two arguments, encode the requested mode and width.
    Without arguments, decode a single packet. */
 #include "digest.h"
@@ -46,7 +46,64 @@ done:
     return rc;
 }
 
+static void undo(uint8_t *x, const uint8_t *planes, size_t n, unsigned width, unsigned mode) {
+    size_t k = 0;
+    for (size_t col = 0; col < width; col++) {
+        for (size_t i = col; i < n; i += width) x[i] = planes[k++];
+    }
+    /* Invert first differences once or twice in row order. */
+    for (unsigned pass = 1; pass < mode; pass++)
+        for (size_t i = width; i < n; i++) x[i] = (uint8_t)(x[i]+x[i-width]);
+}
+
+static size_t block_length(const uint8_t *p) {
+    return 1u + p[0] + 256u*p[1];
+}
+
+/* DX3 uses one digest for the complete file. Stage all output until it passes. */
+static int decode_blocks(const uint8_t *p, size_t size) {
+    if (size < 40 || p[3] != 0) return 1;
+    size_t n = 0;
+    for (unsigned i = 0; i < 4; i++) n |= (size_t)p[4+i] << (8*i);
+    if (!n || n > LIMIT) return 1;
+    uint8_t *x = malloc(n), *scratch = malloc(65536), digest[32];
+    size_t pos = 40, at = 0;
+    int rc = 1;
+    if (!x || !scratch) goto done;
+    while (pos < size) {
+        if (size-pos < 6) goto done;
+        unsigned mode = p[pos], width = p[pos+1];
+        size_t len = block_length(p+pos+2), bytes = block_length(p+pos+4);
+        pos += 6;
+        if (len > n-at || (len < 1024 && len != n-at) || bytes > size-pos) goto done;
+        if (mode == 0 || mode == 4) {
+            if (width) goto done;
+        } else if (!valid(mode,width,len)) goto done;
+        if (mode == 0) {
+            if (bytes != len) goto done;
+            memcpy(x+at,p+pos,len);
+        } else {
+            uLongf cap = (uLong)len;
+            uLong used = (uLong)bytes;
+            uint8_t *dest = mode == 4 ? x+at : scratch;
+            if (bytes >= len || uncompress2(dest,&cap,p+pos,&used) != Z_OK ||
+                cap != len || used != bytes) goto done;
+            if (mode != 4) undo(x+at,scratch,len,width,mode);
+        }
+        pos += bytes;
+        at += len;
+    }
+    if (at != n) goto done;
+    fc_sha256(x,n,digest);
+    if (!memcmp(digest,p+8,32)) rc = fwrite(x,1,n,stdout) != n;
+done:
+    free(scratch);
+    free(x);
+    return rc;
+}
+
 static int decode(const uint8_t *p, size_t size) {
+    if (size >= 3 && !memcmp(p,"DX3",3)) return decode_blocks(p,size);
     if (size <= HEADER || memcmp(p,"DX2",3)) return 1;
     size_t n = 0;
     for (unsigned i = 0; i < 4; i++) n |= (size_t)p[4+i] << (8*i);
@@ -55,17 +112,11 @@ static int decode(const uint8_t *p, size_t size) {
     uint8_t *planes = malloc(n), *x = malloc(n), digest[32];
     uLongf len = (uLong)n;
     uLong used = (uLong)(size-HEADER);
-    size_t k = 0;
     int rc = 1;
     if (!planes || !x) goto done;
     if (uncompress2(planes,&len,p+HEADER,&used) != Z_OK || len != n || used != size-HEADER)
         goto done;
-    for (size_t col = 0; col < width; col++) {
-        for (size_t i = col; i < n; i += width) x[i] = planes[k++];
-    }
-    /* Invert first differences once or twice in row order. */
-    for (unsigned pass = 1; pass < mode; pass++)
-        for (size_t i = width; i < n; i++) x[i] = (uint8_t)(x[i]+x[i-width]);
+    undo(x,planes,n,width,mode);
     fc_sha256(x,n,digest);
     if (!memcmp(digest,p+8,32)) rc = fwrite(x,1,n,stdout) != n;
 done:

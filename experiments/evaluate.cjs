@@ -119,4 +119,5 @@ async function run() {
     arch:os.arch(),cpu:os.cpus()[0].model,peakKiB:process.resourceUsage().maxRSS,
     presets:dx.presets,...results},null,2))
 }
-run().catch(e=>{console.error(e);process.exitCode=1})
+module.exports={evaluation,manifest}
+if (require.main===module) run().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,121 @@
+// Binary research packets only. The existing FC1 and DX2 readers stay separate.
+const {createHash} = require('node:crypto')
+const {deflateSync,inflateSync} = require('node:zlib')
+const {MAX} = require('..')
+const dx2 = require('./dx2.cjs')
+const magic = Buffer.from('DX3')
+const hash = data => createHash('sha256').update(data).digest()
+const HEADER = 40, RECORD = 6, MIN = 1024, MAX_BLOCK = 65536
+function check(ok) {
+  if (!ok) throw Error('Invalid DX3 bounds or data')
+}
+
+// Choose a block method with history reset at this block's first byte.
+function leaf(x) {
+  let body=x, mode=0, width=0
+  function consider(data,method,stride) {
+    const stream=deflateSync(data)
+    if (stream.length<body.length) {
+      body=stream
+      mode=method
+      width=stride
+    }
+  }
+  consider(x,4,0)
+  for (const w of dx2.widths(x)) {
+    for (let order=0; order<3; order++) {
+      consider(dx2.transform(x,w,order,false),order+1,w)
+    }
+  }
+  return {mode,width,body,length:x.length,cost:RECORD+body.length}
+}
+
+// Optimise over a binary partition tree, including the cost of every record.
+// Ties keep the larger block. Partial tails only occur at the end of the file.
+function plan(x,span,minimum) {
+  if (span>minimum && x.length<=span/2) return plan(x,span/2,minimum)
+  const whole=leaf(x)
+  if (span<=minimum || whole.cost<=2*(RECORD+1)) return whole
+  const left=plan(x.subarray(0,span/2),span/2,minimum)
+  if (left.cost+RECORD+1>=whole.cost) return whole
+  const right=plan(x.subarray(span/2),span/2,minimum)
+  const cost=left.cost+right.cost
+  return cost<whole.cost ? {left,right,cost} : whole
+}
+
+function blocks(x) {
+  check(x instanceof Uint8Array && x.length>0 && x.length<=MAX)
+  const minimum=x.length<=65536 ? MIN : x.length<=2097152 ? 4096 : 16384
+  const header=Buffer.alloc(HEADER)
+  magic.copy(header)
+  header.writeUInt32LE(x.length,4)
+  hash(x).copy(header,8)
+  const parts=[header]
+  function emit(node) {
+    if (node.left) {
+      emit(node.left)
+      emit(node.right)
+      return
+    }
+    const record=Buffer.alloc(RECORD)
+    record[0]=node.mode
+    record[1]=node.width
+    record.writeUInt16LE(node.length-1,2)
+    record.writeUInt16LE(node.body.length-1,4)
+    parts.push(record,node.body)
+  }
+  for (let i=0;i<x.length;i+=MAX_BLOCK) {
+    emit(plan(x.subarray(i,i+MAX_BLOCK),MAX_BLOCK,minimum))
+  }
+  return Buffer.concat(parts)
+}
+
+function* records(p) {
+  check(p.length>=HEADER && p.subarray(0,3).equals(magic) && p[3]===0)
+  const n=p.readUInt32LE(4)
+  check(n>0 && n<=MAX)
+  let offset=HEADER, start=0
+  while (offset<p.length) {
+    check(offset+RECORD<=p.length)
+    const mode=p[offset], width=p[offset+1]
+    const length=p.readUInt16LE(offset+2)+1, bytes=p.readUInt16LE(offset+4)+1
+    offset+=RECORD
+    check(length<=n-start && (length>=MIN || start+length===n))
+    check(bytes<=p.length-offset && (mode===0 ? bytes===length : bytes<length))
+    check(mode<=4 && (mode===0 || mode===4 ? width===0 : width>0 && width<=64 && width<length))
+    yield {mode,width,length,bytes,offset,start}
+    start+=length
+    offset+=bytes
+  }
+  check(start===n)
+}
+
+async function decode(packet) {
+  check(packet instanceof Uint8Array && packet.length<=2*MAX)
+  const p=Buffer.from(packet.buffer,packet.byteOffset,packet.byteLength)
+  if (!p.subarray(0,3).equals(magic)) return dx2.decode(p)
+  // Validate the full table before allocating the target or inflating any block.
+  const index=[...records(p)]
+  const out=Buffer.alloc(p.readUInt32LE(4))
+  for (const {mode,width,length,bytes,offset,start} of index) {
+    const body=p.subarray(offset,offset+bytes)
+    if (!mode) body.copy(out,start)
+    else {
+      const {buffer,engine}=inflateSync(body,{maxOutputLength:length,info:true})
+      check(engine.bytesWritten===bytes && buffer.length===length)
+      const value=mode===4 ? buffer : dx2.transform(buffer,width,mode-1,true)
+      value.copy(out,start)
+    }
+  }
+  check(hash(out).equals(p.subarray(8,40)))
+  return out
+}
+
+async function encode(x,options) {
+  const whole=await dx2.encode(x,options)
+  if (x.length<=MIN) return whole
+  const candidate=blocks(x)
+  return candidate.length<whole.length ? candidate : whole
+}
+module.exports={encode,decode,blocks,records}
+if (require.main===module) dx2.main(module.exports).catch(e=>{console.error(e.message);process.exitCode=1})
