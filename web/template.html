@@ -1,0 +1,70 @@
+<!doctype html><html lang="en-AU"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'">
+<title>CauliCore • Optical lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf2f3;background:#0b121a;font:15px/1.5 system-ui,sans-serif;--a:#98f8c4;--b:#94a9bc;--l:#304050}
+main{max-width:1090px;margin:auto;padding:0 26px 40px}header,.row,nav,.actions,.group{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding:23px 0;border-bottom:1px solid var(--l)}header strong{display:flex;align-items:center;gap:10px;font-size:24px;letter-spacing:-1px}
+small,.tag,dt{font:600 11px/1.4 monospace;text-transform:uppercase;letter-spacing:1.1px;color:var(--b)}
+.tag{color:var(--a)}.group{padding:24px 0}h1,h2,p,dl,dd{margin:0}h1{font-size:clamp(26px,3.8vw,40px);line-height:1.2;letter-spacing:-.04em}
+h2{font-size:20px;letter-spacing:-.5px}p{color:#adc0ce;font-size:14px;margin:7px 0 0}nav{background:#192634;border-radius:12px;padding:4px;gap:3px}
+button,a,select,input,textarea{font:inherit;color:inherit;border:none;border-radius:9px}
+button,a{cursor:pointer;background:#253746;font-weight:600;padding:11px 16px;text-decoration:none;text-align:center;font-size:14px}
+nav button{background:transparent;padding:10px 22px;color:#b4c4d4}
+button[aria-pressed=true],.main{background:var(--a);color:#0a3023}
+button:hover,a:hover{filter:brightness(1.12)}button:disabled{opacity:.5;cursor:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+article{padding:23px;background:#14202c;border:1px solid #273746;border-radius:18px;min-width:0}
+label,summary{display:block;font-size:13px;font-weight:600;color:#c1d3df;margin:14px 0 6px}
+select,input,textarea{width:100%;padding:10px 12px;background:#0c161f;border:1px solid var(--l);font-size:14px}
+select{cursor:pointer}input[type=file]{font-size:13px}input::file-selector-button{background:#243747;border:none;border-radius:5px;padding:7px 10px;color:white;margin-right:10px;cursor:pointer}
+textarea{font:13px/1.45 monospace;word-break:break-all;resize:vertical;min-height:90px}
+summary{cursor:pointer;color:var(--a);display:list-item}input[type=checkbox]{width:auto;accent-color:var(--a)}
+.link{color:var(--a);font-size:13px;padding:3px 0;background:transparent}.actions{margin-top:16px;flex-wrap:wrap}.actions>*{flex:1;white-space:nowrap}
+dl{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;padding:17px 0 0;border-top:1px solid var(--l);margin-top:19px}
+dd{font-size:18px;font-weight:650;letter-spacing:-.4px;overflow-wrap:anywhere}dt{font-size:10px}
+canvas{display:block;width:100%;max-width:448px;margin:17px auto 12px;border-radius:6px;image-rendering:pixelated}
+#preview select{width:auto;padding:7px 10px}#info,#result{color:var(--a);overflow-wrap:anywhere}
+#progress{background:#0c161f;border-radius:10px;padding:16px;margin:14px 0;overflow-wrap:anywhere}
+#err{color:#ffc6ac;background:#522e27;padding:12px;border-radius:9px;margin-bottom:14px}
+footer{color:var(--b);font-size:13px;margin-top:22px}footer p{margin-top:10px;font-size:13px;color:var(--b)}
+[hidden]{display:none!important}
+@media(max-width:760px){main{padding:0 14px 25px}.grid{grid-template-columns:1fr}.group{align-items:stretch;flex-direction:column;padding:16px 0}nav button{flex:1}article{padding:16px}header{padding:14px 0}header strong{font-size:21px}small{font-size:10px}.actions>*{padding:10px 12px}}
+</style>
+<main>
+<header><strong><svg aria-hidden="true" viewBox="0 0 40 40" width="36" height="36"><rect width="40" height="40" rx="10" fill="#98f8c4"/><path fill="#102b26" d="M8 8h24v7H15v10h17v7H8z"/><path fill="#19886d" d="M19 17h6v6h-6zm9 0h6v6h-6z"/></svg>CauliCore</strong><small>SrgtCauliflour &nbsp; / &nbsp; 0.3</small></header>
+<div class="group"><div><h1>Compression lab</h1><p>Encode, compare and reconstruct files offline.</p></div><nav><button id="make" aria-pressed="true">Encode</button><button id="read" aria-pressed="false">Decode</button></nav></div>
+<div id="err" role="alert" hidden></div>
+<section class="grid" id="send">
+<article>
+<div class="row"><h2>Source</h2><button id="demo" class="link">Load sample</button></div>
+<label for="source">Choose a file or use the text below</label><input id="source" type="file">
+<label for="note">Plain text · UTF-8</label><textarea id="note" spellcheck="false"></textarea>
+<label for="method">Reconstruction method</label>
+<select id="method"><option value="auto">Automatic · includes D1 dictionary</option><option value="plain">Standalone · exclude D1</option><option value="base">Shared reference file</option><option value="blind">Blind repair · receiver has an old copy</option></select>
+<div id="basePane" hidden><label for="base">Shared original</label><input id="base" type="file"></div>
+<div id="widthPane" hidden><label for="width">Width of one changed region in new bytes</label><input id="width" type="number" min="0" value="32"></div>
+<div class="actions"><button id="build" class="main">Encode file or text</button></div>
+
+<dl><div><dt>Original</dt><dd id="orig">—</dd></div><div><dt>Capsule</dt><dd id="size">—</dd></div><div><dt>Characters</dt><dd id="chars">—</dd></div></dl>
+<p id="info" role="status"></p><p id="stats"></p></article>
+<article><h2>Encoded output</h2>
+<label for="code">FC1 text</label><textarea id="code" readonly rows="9"></textarea>
+<div class="actions"><button id="copy">Copy text</button><button id="txt">Save text</button></div>
+<div class="actions"><button id="binary" class="main">Save binary capsule</button></div>
+<p>To use CauliGlyph, encode the binary capsule as a file. Its smaller size saves optical frames.</p></article></section>
+<section class="grid" id="receive" hidden>
+<article><h2>Restore a file</h2>
+<label for="reference">Local reference, only for shared or repair mode</label><input id="reference" type="file">
+<label for="packetFile">Binary capsule or text file</label><input id="packetFile" type="file">
+<label for="paste">Or paste FC1 text</label><textarea id="paste" spellcheck="false" autocapitalize="off"></textarea>
+<div class="actions"><button id="decode" class="main">Reconstruct</button></div></article>
+<article><h2>Verified output</h2>
+<p id="result" role="status"></p><textarea aria-label="Verified UTF-8 preview" id="plainPreview" rows="7" readonly hidden></textarea>
+<div class="actions"><button id="save" class="main" hidden>Save verified bytes</button></div>
+<p>Rename the output with its original extension. SHA-256 checks contents and does not authenticate a sender.</p></article></section>
+<footer><span class="tag">● Offline</span><p>16 MiB per source file. Unencrypted. D1 is built in. Keep your original until verification succeeds.</p></footer>
+</main>
+<script>
+/*BUNDLE*/
+</script></html>

@@ -1,0 +1,42 @@
+name: CauliCore tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  codec:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - name: Configure native targets
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure Windows with static zlib
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install zlib:x64-windows-static-md
+          cmake -S . -B build "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+      - run: cmake --build build --config Release
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: C and JavaScript interoperability
+        if: runner.os != 'Windows'
+        run: node tests/interop.cjs build/caulicore
+      - name: C and JavaScript interoperability on Windows
+        if: runner.os == 'Windows'
+        run: node tests/interop.cjs build/Release/caulicore.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CauliCore-${{ matrix.os }}
+          path: |
+            dist/CauliCore.html
+            build/Release/caulicore.exe
+            build/caulicore
+          if-no-files-found: error

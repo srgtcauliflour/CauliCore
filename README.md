@@ -1,1 +1,77 @@
 # CauliCore
+
+Offline, lossless file compression and reconstruction for applications, browsers and the command line. The input is bytes. The output is an FC1 binary capsule or a copyable text code. A receiver can restore it without a network.
+
+CauliCore works independently. To carry a capsule as images, pass the binary bytes to [CauliGlyph](https://github.com/srgtcauliflour/CauliGlyph). No optical library is bundled here.
+
+## Try it
+
+With Node.js 20 or newer, run from this directory. No package install required. Choose fresh output paths.
+
+~~~sh
+node cli.cjs pack README.md note.ccore
+node cli.cjs restore note.ccore restored.md
+node cli.cjs pack README.md note.txt --text
+node tools/lab.cjs
+~~~
+
+Open **dist/CauliCore.html** locally in a browser with Web Crypto and compression streams. Use **Save binary capsule** for the smallest output, or copy the FC1 text. Both representations contain the same data. The lab can load a capsule or a text file. Rename the output with the original extension. Use a real browser if the file viewer blocks scripts.
+
+## Pick a mode
+
+| Mode | How to use it | What the receiver needs |
+|---|---|---|
+| Automatic | `pack INPUT OUTPUT` | Capsule and matching decoder with the built-in D1 table |
+| Standalone without D1 | Add `--no-dict` | Capsule and decoder |
+| Shared reference | Add `--base OLD` on both sides | Identical OLD if a delta was selected |
+| Blind repair | `repair INPUT OUTPUT 32` and `restore OUTPUT RESULT --base OLD` | A local copy with one changed region spanning at most 32 bytes in the new file |
+
+The repair width includes unchanged bytes between edits. A single pure deletion from the old file can use width zero. Blind repair uses only the target at encoding time. It can fail if the receiver has a different version. Keep a standalone backup.
+
+Automatic mode compares complete capsule sizes. Candidates include raw bytes, repeated spans, numeric sequences, DEFLATE, differences at multiple strides, and D1 tokens. The D1 table stores 127 patterns containing 1,218 bytes of text once per implementation. It favours code and markup. High-entropy input may grow by the 40-byte header. [Benchmarks](RESULTS.md) count capsule bytes and exclude text encoding and the decoder.
+
+## Embed the JavaScript library
+
+Use `require('./caulicore.js')` in Node, or load the same file as a classic browser script and access `globalThis.CauliCore`. The byte API accepts Uint8Array, including Node Buffers. The browser and Node limit is 16 MiB per original or reference.
+
+~~~js
+const core = require('./caulicore.js')
+async function roundTrip(input) {
+  const stats = {}
+  const capsule = await core.encode(input, {dictionary: true, stats})
+  const printable = core.textCode(capsule)
+  return core.decode(core.parseCode(printable))
+}
+~~~
+
+For shared files use `encode(input, {base})` and `decode(capsule, base)`. For repair use `repair(input, width)`. A failed verification throws. For optional integration, check out both projects side by side and run `node examples/with-glyph.cjs ../CauliGlyph`. The example sends frames in reverse order and compares every restored byte.
+
+## Native C
+
+Build with a C11 compiler and zlib 1.2.9 or newer, including headers. The library uses C99. The native limit is 256 MiB per target or reference. It uses multiple in-memory buffers. Choose a tighter output cap when receiving untrusted capsules.
+
+~~~sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+~~~
+
+Or build directly on systems with a C compiler and zlib.
+
+~~~sh
+cc -O2 -std=c11 src/*.c -lz -o caulicore
+./caulicore pack README.md native.ccore
+./caulicore restore native.ccore native.md --max 1048576
+~~~
+
+The native CLI accepts the same options plus `--legacy` on pack for older Foldcast readers and `--max BYTES` on restore. On Windows the C CLI uses narrow paths. Link CMake target `CauliCore::CauliCore` and include [caulicore.h](src/caulicore.h). Call `fc_adaptive`, `fc_repair` or `fc_restore` and release successful buffers via `fc_free`. The original fc_ symbols and foldcast.h include remain available. See [FC1](FC1.md) and [extension modes](FORMAT.md) for the wire format.
+
+## Verification
+
+- `npm test` runs JavaScript and simulated lab checks.
+- `node tests/interop.cjs ./caulicore` exercises all eight modes between C and JavaScript.
+- `python3 tests/bench.py ./caulicore` measures sizes with Python 3.9+.
+- `python3 examples/one_to_many.py ./caulicore` tests one repair code against several local copies.
+- `python3 tools/dictionary.py` regenerates the D1 table. New dictionaries must have a separate version.
+
+The bytes are unencrypted. SHA-256 verifies reconstructed content against the supplied digest. It cannot authenticate the sender. The format omits filenames, permissions and timestamps. Preserve the original until verification succeeds.
