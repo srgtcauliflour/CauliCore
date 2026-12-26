@@ -100,3 +100,22 @@ node experiments/blocks.cjs
 ~~~
 
 The sender compares complete FC1, DX2 and DX3 packets and verifies the chosen one before saving it. A DX3 packet can use a different method for each part of the file. The experimental reader accepts all three standalone formats. Use this checkout on both devices. The standard CLI and browser lab still require FC1. The optional `--no-presets` flag on pack skips DX2 preset trials. The final command prints [benchmark results](RESULTS.md#dx3-block-selection) as JSON. Expect extra encoding time even if the whole-file result wins.
+
+### Choose how DX3 looks for block boundaries
+
+| Pack option | Behaviour |
+|---|---|
+| Default | Try aligned splits by recursively halving regions. |
+| `--fast` | Look for changes in byte patterns and try up to eight cuts per 64 KiB region. This can miss a smaller aligned result. |
+| `--best` | Run both searches and keep the smallest complete packet tried. This takes extra time. |
+
+All three compare against whole-file encoding. The options only affect packing. The reader uses the block lengths already in DX3. Either option can be combined with `--no-presets`.
+
+~~~sh
+node experiments/dx3.cjs pack input.bin fast.bin --fast
+node experiments/dx3.cjs pack input.bin smallest.bin --best
+node experiments/dx3.cjs restore fast.bin restored.bin
+node experiments/search.cjs
+~~~
+
+The final command prints the [boundary search comparison](RESULTS.md#content-aware-dx3-search) as JSON. For the experimental Node API, pass `{search:'fast'}` or `{search:'best'}` to `encode` in [experiments/dx3.cjs](experiments/dx3.cjs).

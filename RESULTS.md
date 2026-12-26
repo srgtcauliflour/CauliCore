@@ -110,3 +110,35 @@ A 40-byte header holds ASCII DX3, one reserved zero byte, a little-endian uint32
 Method 0 carries exactly the raw bytes. Method 4 carries a single zlib stream of the original bytes. Both require zero width. Methods 1–3 use the DX2 plane transforms with a width from 1 to 64 smaller than the block length. History restarts at zero in each block. Compressed bodies must be shorter than the original block, consume their entire stream and inflate to exactly the declared length. Both readers check the complete length and final digest before returning bytes.
 
 The encoder compares each 64 KiB region with its recursively halved alternatives, including six bytes per record. It keeps the larger span on equal cost. The smallest search spans are 1 KiB for inputs up to 64 KiB, 4 KiB through 2 MiB, then 16 KiB. A partial last span is allowed. Files up to 1 KiB skip the search. This search considers aligned cuts only. Record boundaries are explicit so the decoder never repeats the search.
+
+## Content-aware DX3 search
+
+Run `node experiments/search.cjs` for the [comparison](experiments/search.cjs). The original aligned search is still the default. Every size includes the complete packet with whole-file fallback. Best takes the smaller result per file. The previous two sets were available during development. The last seven synthetic files introduce different record layouts, unaligned transitions, short bursts and controls.
+
+| Set | Input bytes | Whole file | Aligned | Fast | Best | Fast gained | Fast missed |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| DX2 evaluation, 11 files | 61,859 | 26,050 | 26,050 | 26,050 | 26,050 | 0 | 0 |
+| DX3 mixed set, 8 files | 506,877 | 201,143 | 198,051 | 197,014 | 197,005 | 1,046 | 9 |
+| Fresh set, 7 files | 349,609 | 128,791 | 122,617 | 122,406 | 122,383 | 234 | 23 |
+
+Gained and missed sum the positive and negative changes separately against aligned search. All 26 files restored exactly. On the fresh set, fast saved 80 bytes on telemetry, 44 on the log and compressed stream, and 110 across regions. It lost 23 bytes on a raster with an index. The other three matched. The six individual repository files src/main.c, src/caulicore.c, src/adaptive.c, caulicore.js, web/ui.js and FC1.md also round-tripped in a separate local check. All three options retained FC1 on all six.
+
+### Search cost
+
+Linux x64, AMD EPYC 9V45, Node 24.24.0 and bundled zlib 1.4-02826db. Each column sums per-file medians across three rounds with rotated ordering. The whole-file pass runs once for every strategy. Search columns only measure additional work. Verification, decoding and file I/O are excluded. The process peaked at 157,920 KiB including fixtures and comparison buffers.
+
+| Set | Whole file (ms) | Aligned search (ms) | Fast search (ms) | Aligned CPU (ms) | Fast CPU (ms) |
+|---|---:|---:|---:|---:|---:|
+| DX2 evaluation | 50.5 | 77.8 | 9.1 | 92.1 | 13.1 |
+| DX3 mixed | 129.5 | 510.8 | 79.5 | 584.2 | 79.8 |
+| Fresh | 131.6 | 414.6 | 72.4 | 445.0 | 82.9 |
+
+Fast mode reduced search time by about 83% on the fresh set. Including the common whole-file pass gives an estimated 546 ms versus 204 ms of encoding work. Wall times vary with runtime and hardware.
+
+For the optional 16 MiB check, run `node tests/dx3-limit.cjs build/dx2_planes aligned` and repeat with `fast`. Both searches produced 256 blocks totalling 8,414,632 bytes. The whole-file packet won at 8,395,846. C and JS restored the forced block packets exactly. In separate local runs the search took 6.89 s aligned and 3.36 s fast. Peak process RSS including test buffers was 296,932 and 257,644 KiB respectively. These are single observations.
+
+### How the encoder chooses cuts
+
+The [boundary detector](experiments/boundaries.cjs) compares adjacent 512-byte windows every 256 bytes inside each 64 KiB region. It compares 64-bin histograms of literal bytes and differences at lags 1, 2, 3, 4, 8, 12 and 16. A total variation distance above 0.5 triggers refinement. Each observation votes for the side on which its bin was more frequent. The highest-scoring prefix estimates the cut. Cuts within eight bytes of a 256-byte boundary snap to it.
+
+The strongest eight cuts at least 1 KiB apart and at least 1 KiB from either edge survive. A single region with no detected changes skips the fast block candidate. Short or gradual transitions can be missed, and a periodic signal can trigger extra cuts. The decoder uses the existing DX3 records. No new wire method or table is required.
