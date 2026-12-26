@@ -248,3 +248,45 @@ A preliminary fixed 4 KiB filter missed useful short matches. The final filter k
 Bounded mode skips the additional search if DX4 already fits in one eighth of the input size. It skips duplicate independent blocks and paths whose minimum cost cannot improve either result. The sum of independent trial input lengths is capped at twice the original size plus 65,536 bytes per file. Over-budget edges can carry raw bytes to preserve a valid path. This cap excludes the baseline, matching, difference streams and internal transform work. No wire format changes are required.
 
 The shared DX4 pass took 6.016 s. Additional full search took 2.284 s and bounded search took 0.924 s. Adding the common pass gives estimated encoding times of 8.30 s and 6.94 s, a 16.4% reduction. On the mixed set alone, the additional phase fell from 761 ms to 142 ms. These are single-run measurements on Linux x64, AMD EPYC 9V45, Node 24.24.0, bundled zlib 1.4-02826db, excluding verification and file I/O. Peak process RSS was 169,136 KiB for the combined comparison including fixtures.
+
+## Reusing block trials
+
+Run `node experiments/cache-bench.cjs` with Node 20 or later. Each policy runs in a separate process on the same 53 synthetic inputs used for the DX5 budget comparison. The harness compares packet SHA-256 values across policies and checks restored bytes against each input. One Linux x64 run on Node 24.24.0 gave these measurements.
+
+| Search | Cache | Computations | Hits | DX4 baseline s | Total encode s | Process peak KiB | Packet bytes |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Full | Off | 4912 | 0 | 6.048 | 8.375 | 162744 | 1507840 |
+| Full | 1 MiB | 4491 | 421 | 5.196 | 6.744 | 172076 | 1507840 |
+| Bounded | Off | 3539 | 0 | 5.988 | 6.938 | 162704 | 1507861 |
+| Bounded | 1 MiB | 3253 | 286 | 5.649 | 6.144 | 157816 | 1507861 |
+
+All 106 comparisons matched. The maximum cache charge was 535,009 bytes for full and 465,598 for bounded. Neither run evicted an entry on this corpus. Unit tests exercise eviction. The full run used about 9 MiB more peak RSS. RSS includes runtime allocations, fixtures and decoding. Timing excludes verification and is a single observation per policy. Neither metric predicts phone performance.
+
+## Already compressed files and TransferMate
+
+The [comparison program](examples/transfermate.c) links the two portable C libraries on Linux. It encodes and verifies both FC1 policies five times, checks that TransferMate rejects FC1 text, then round-trips the original and a binary FC1 packet through TM2. Only a separate CauliCore call reconstructs the original from the latter. The Node check also decodes the native packets and tries DX5. Run from the CauliCore root with [TransferMate ce89a3b](https://github.com/srgtcauliflour/TransferMate/tree/ce89a3b59df21a8c38f74dd497f6e0e2e8ced69a) alongside it. Use disposable generated fixtures. The generator replaces its own named files under build/media.
+
+```sh
+mkdir -p build
+cc -O2 -Isrc src/main.c src/caulicore.c src/digest.c src/adaptive.c -lz -o build/caulicore
+python3 experiments/media.py
+node experiments/media.cjs
+cc -O2 -Isrc -I../TransferMate/Codec examples/transfermate.c \
+  src/caulicore.c src/digest.c src/adaptive.c ../TransferMate/Codec/TMCodec.c \
+  -lz -lcrypto -o build/tm-compare
+build/tm-compare build/media/*
+```
+
+Synthetic fixtures from FFmpeg 7.1.6 with libx264 and Python zipfile. Encoder versions can change results. First four numeric columns are bytes. Last three are text characters. FC1 text uses full selection and omits the name. TM2 includes the original filename or `payload.ccore` for the wrapped test. The latter loses original naming information.
+
+| Input | Original | FC1 | Quick | DX5 best | FC1 text | TM2 | TM2 wrapping FC1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| bundle.zip | 519893 | 519775 | 519775 | 519775 | 693038 | 649909 | 649766 |
+| chart.jpg | 38085 | 38113 | 38113 | 38113 | 50822 | 47648 | 47688 |
+| chart.png | 279467 | 279442 | 279442 | 279442 | 372594 | 349376 | 349349 |
+| clip.mp4 | 202375 | 201974 | 201974 | 201921 | 269303 | 252461 | 252514 |
+| duplicate.zip | 559328 | 279654 | 279654 | 279654 | 372876 | 699207 | 349614 |
+| note.html | 111 | 60 | 139 | 60 | 84 | 163 | 119 |
+| ramp.bin | 131072 | 57 | 57 | 57 | 80 | 1091 | 116 |
+
+Quick and full emitted identical packets on all five compressed fixtures. Summed mean encode CPU time fell from 205.4 to 39.0 ms in one run. The HTML control shows why full stays the default. DX5 improved the MP4 by 53 bytes using DX3. The duplicate ZIP contains two copies of the same compressed image. The ramp repeats a 256-byte sequence. These are deliberate positive controls. Ordinary files saw little gain, and the JPEG packet grew by 28 bytes. No file was transcoded during packing. Apple LZMA, app UI, camera reliability and physical device memory use remain untested.
