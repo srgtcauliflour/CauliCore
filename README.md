@@ -167,3 +167,7 @@ In Node, use `await encode(input, {bounded: true})`. The budget applies to one p
 For already-compressed inputs try `build/caulicore pack photo.jpg photo.fc1 --quick`. The native `fc_quick` function takes the same arguments as `fc_pack` and adds one ordinary DEFLATE trial when useful. It skips D1 and predictors. Reference and text options still work. Choose only one of `--legacy`, `--no-dict` and `--quick`. Full adaptive selection remains the default. All existing current FC1 readers work unchanged. See the [media and TransferMate comparison](RESULTS.md#already-compressed-files-and-transfermate).
 
 Experimental Node DX3–DX5 encoders now reuse identical block trials within a single encode. Keep input bytes unchanged until encoding completes. Pass `{cacheBytes:0}` to disable retention or choose up to 16 MiB. The default is 1 MiB of compressed payload plus nominal entry charges within that budget, with at most 1,024 entries. Raw blocks borrow input slices. This limits cache accounting only. Use `dx5.compare(input).then(result=>console.log(result.cache))` to inspect counters. See [measurements](RESULTS.md#reusing-block-trials) and [TransferMate readiness](STATUS.md).
+
+### Optional TransferMate adapter
+
+The [native adapter](adapters/README.md) reads TM1, TM2 and experimental TC1. It sends ordinary TM2 by default. For explicitly compatible receivers it compares the complete filename-preserving codes and chooses TC1 only when smaller, up to 4 MiB. Existing TransferMate builds cannot read TC1. See [integration status](STATUS.md).
