@@ -119,3 +119,17 @@ node experiments/search.cjs
 ~~~
 
 The final command prints the [boundary search comparison](RESULTS.md#content-aware-dx3-search) as JSON. For the experimental Node API, pass `{search:'fast'}` or `{search:'best'}` to `encode` in [experiments/dx3.cjs](experiments/dx3.cjs).
+
+## Try merging and distant repeats
+
+The experimental DX4 sender looks for identical spans anywhere earlier in the same file. It can reuse them even when an insertion moves the second copy. The receiver reconstructs those spans from bytes already restored. Everything works offline with the same checkout and Node 20+ on both devices. Keep the original, use fresh paths and stay within 16 MiB.
+
+~~~sh
+node experiments/dx4.cjs pack input.bin packet.bin
+node experiments/dx4.cjs restore packet.bin restored.bin
+node experiments/reuse.cjs
+~~~
+
+Packing starts with DX3 `--best`, tries joining adjacent regions, then compares a candidate that reuses earlier bytes. The smallest complete packet wins. The CLI prints its format and verifies it before saving. Only a result using a copy instruction requires DX4. Add `--no-presets` to pack to skip the DX2 dictionary trials. For a quicker search, use DX3 `--fast`. The final command prints the [comparison and costs](RESULTS.md#merging-and-distant-repeats) as JSON.
+
+The experimental Node API exports `encode(input, {presets: true})` and `decode(packet)` from [experiments/dx4.cjs](experiments/dx4.cjs). Both return promises. The standard CLI and browser lab continue to use FC1.

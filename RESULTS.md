@@ -142,3 +142,41 @@ For the optional 16 MiB check, run `node tests/dx3-limit.cjs build/dx2_planes al
 The [boundary detector](experiments/boundaries.cjs) compares adjacent 512-byte windows every 256 bytes inside each 64 KiB region. It compares 64-bin histograms of literal bytes and differences at lags 1, 2, 3, 4, 8, 12 and 16. A total variation distance above 0.5 triggers refinement. Each observation votes for the side on which its bin was more frequent. The highest-scoring prefix estimates the cut. Cuts within eight bytes of a 256-byte boundary snap to it.
 
 The strongest eight cuts at least 1 KiB apart and at least 1 KiB from either edge survive. A single region with no detected changes skips the fast block candidate. Short or gradual transitions can be missed, and a periodic signal can trigger extra cuts. The decoder uses the existing DX3 records. No new wire method or table is required.
+
+## Merging and distant repeats
+
+Run `node experiments/reuse.cjs` for the [comparison](experiments/reuse.cjs). All columns count complete binary packets. The baseline is DX3 `--best`, which includes whole-file FC1 and DX2. Merge savings are measured first, then reuse savings relative to the smaller of baseline and merge. Losing candidate sizes stay in the JSON. There is no external reference.
+
+| Synthetic set | Files | Baseline bytes | Selected bytes | Merge saved | Reuse saved |
+|---|---:|---:|---:|---:|---:|
+| DX2 evaluation | 11 | 26,050 | 26,050 | 0 | 0 |
+| DX3 mixed | 8 | 197,005 | 196,420 | 0 | 585 |
+| DX3 unaligned | 7 | 122,383 | 121,670 | 713 | 0 |
+| Fresh repeats and controls | 7 | 297,076 | 252,100 | 0 | 44,976 |
+| Total | 33 | 642,514 | 596,240 | 713 | 45,561 |
+
+All 33 selected packets restored exactly. Fifteen used FC1, six DX2, eight DX3 and four DX4. The independent C test reader also verified all twelve DX3 and DX4 selections. Merging reduced the indexed raster from 4,584 to 4,495 bytes, the log and stream from 24,624 to 24,370 and the cross-region example from 23,222 to 22,852. Short bursts stayed at 8,047 bytes.
+
+| Fresh example | Original | DX3 best | Forced reuse | Selected |
+|---|---:|---:|---:|---:|
+| Shifted tile with structured data between copies | 101,234 | 41,166 | 21,344 | 21,344 |
+| Edited second copy | 94,034 | 39,558 | 21,204 | 21,204 |
+| Repeated 68,231-byte span | 211,942 | 75,521 | 68,721 | 68,721 |
+| Repeated literal around noise | 113,119 | 93,339 | 93,349 | 93,339 |
+| Short motif | 32,107 | 380 | 460 | 380 |
+| Pseudorandom | 47,017 | 47,057 | No match | 47,057 |
+| Constant | 45,237 | 55 | 117 | 55 |
+
+The fresh 15.1% reduction came from three deliberately repetitive files. The other four kept their existing packets. Noise still paid the 40-byte FC1 header. The set tests specific patterns and cannot predict general compression ratios.
+
+On Linux x64, AMD EPYC 9V45, Node 24.24.0, bundled zlib 1.4-02826db, the fresh set took 811 ms for the baseline, 173 ms for merging and 111 ms for reuse. Total encoding work was about 1.10 s, excluding verification and file I/O. All four sets together took about 2.56 s for baseline and 1.09 s extra. The benchmark process peaked at 151,812 KiB including test buffers. These single-run measurements vary with the machine.
+
+### Encoder and private DX4 layout
+
+[The sender](experiments/dx4.cjs) starts from the content-aware cuts within each region of at most 64 KiB. Dynamic programming compares contiguous groups by actual compressed size plus six bytes per record. Earlier starts win ties. Merged blocks use existing DX3 methods. This optimises only the proposed cuts.
+
+The reuse pass indexes one anchor every 256 bytes in 131,072 slots (512 KiB). It keeps the first position per slot, probes potential destinations byte by byte and extends hits backwards by up to 255 bytes and forwards through matching bytes. Every copied byte must match. A linear comparison budget bounds extension work. Collisions, greedy choices and the 1 KiB threshold can miss savings. The sender compares the complete reuse packet against both earlier choices and keeps the earlier result on a tie.
+
+DX4 changes the three-byte magic to ASCII DX4 and adds method 5 to the [DX3 layout](#private-dx3-layout). The width must be zero. The payload is exactly three bytes encoding an unsigned little-endian absolute source offset into the reconstructed file. Each copy costs nine bytes including its record. The restored length is 1,024 through 65,536 bytes. The entire source must end at or before the current output position. No forward or overlapping copies are allowed. Earlier reconstructed copies may themselves be sources. The file length and digest must match before bytes are released.
+
+Run `node tests/dx4.cjs build/dx2_planes` for C and JS, then `node tests/dx4-limit.cjs build/dx2_planes` for the optional 16 MiB check. Both readers accepted the last possible source for a 1 KiB copy and rejected moving it one byte forward. The C peer is a test decoder for DX4. No production format or size cap changed.
