@@ -5,6 +5,8 @@ const {deflateSync} = require('node:zlib')
 const dx = require('../experiments/dx3.cjs')
 const dx2 = require('../experiments/dx2.cjs')
 const {test} = require('../experiments/corpus.cjs')
+const {boundaries} = require('../experiments/boundaries.cjs')
+const {fresh} = require('../experiments/blocks.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const peer = process.argv[2]
@@ -42,7 +44,42 @@ function fixture(mode) {
   return {packet:Buffer.concat([h,body,Buffer.alloc(6),Buffer.of(255)]),x}
 }
 
+async function checkSearch() {
+  assert.deepEqual(boundaries(Buffer.alloc(65536)),[])
+  assert.deepEqual(boundaries(fresh.aligned[0]),[8192,16384])
+  assert.equal(dx.blocks(Buffer.alloc(8192),'fast'),null)
+  await assert.rejects(dx.encode(Buffer.alloc(0),{search:'invalid'}))
+  const alternating=Buffer.concat(Array.from({length:32},(_,i)=>Buffer.alloc(2048,i%2 ? 255 : 0)))
+  const cuts=boundaries(alternating)
+  assert.equal(cuts.length,8)
+  assert(cuts.every((cut,i)=>cut-(cuts[i-1] || 0)>=1024 && alternating.length-cut>=1024))
+  for (const input of [fresh.offset[0],fresh['changing-width'][0],fresh['long-mixed'][0],
+    Buffer.alloc(0),Buffer.alloc(2048),Buffer.alloc(65537)]) {
+    const copy=Buffer.from(input)
+    const x=new Uint8Array(input.buffer,input.byteOffset,input.byteLength)
+    const whole=await dx2.encode(x)
+    const aligned=await dx.encode(x)
+    const fast=await dx.encode(x,{search:'fast'})
+    const best=await dx.encode(x,{search:'best'})
+    assert.deepEqual(input,copy)
+    assert(fast.length<=whole.length)
+    assert.deepEqual(best,fast.length<aligned.length ? fast : aligned)
+    assert.deepEqual(await dx.decode(best),input)
+    if (!x.length) continue
+    const packet=dx.blocks(x,'fast')
+    assert.deepEqual(fast,packet && packet.length<whole.length ? packet : whole)
+    if (!packet) continue
+    assert.deepEqual(await dx.decode(packet),input)
+    native(packet,input)
+    if (input===fresh.offset[0]) {
+      assert([...dx.records(packet)].some(b=>b.start%1024!==0))
+      assert([...dx.records(packet)].length>1)
+    }
+  }
+}
+
 async function run() {
+  await checkSearch()
   for (let mode=0;mode<=4;mode++) {
     const {packet,x}=fixture(mode)
     assert.deepEqual(await dx.decode(packet),x)
@@ -66,6 +103,16 @@ async function run() {
     assert.equal(cli('pack','input','packed','--no-presets').status,0)
     assert.equal(cli('restore','packed','output').status,0)
     assert.deepEqual(fs.readFileSync(file('output')),mixed)
+    for (const flag of ['--fast','--best']) {
+      const dest=flag.slice(2)
+      assert.equal(cli('pack','input',dest,flag,'--no-presets').status,0)
+      assert.deepEqual(fs.readFileSync(file(dest)),await dx.encode(mixed,{presets:false,search:dest}))
+    }
+    for (const args of [['--fast','--best'],['--best','--best'],['--typo']]) {
+      assert.equal(cli('pack','input','invalid',...args).status,1)
+      assert(!fs.existsSync(file('invalid')))
+    }
+    assert.equal(cli('restore','packed','invalid','--fast').status,1)
     assert.equal(cli('pack','input','output').status,1)
     assert.deepEqual(fs.readFileSync(file('output')),mixed)
     fs.writeFileSync(file('broken'),split.subarray(0,-1))

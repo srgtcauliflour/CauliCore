@@ -91,4 +91,5 @@ async function run() {
   }
   console.log(JSON.stringify(report,null,2))
 }
-run().catch(e=>{console.error(e);process.exitCode=1})
+module.exports={fresh}
+if (require.main===module) run().catch(e=>{console.error(e);process.exitCode=1})

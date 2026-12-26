@@ -3,6 +3,7 @@ const {createHash} = require('node:crypto')
 const {deflateSync,inflateSync} = require('node:zlib')
 const {MAX} = require('..')
 const dx2 = require('./dx2.cjs')
+const {boundaries} = require('./boundaries.cjs')
 const magic = Buffer.from('DX3')
 const hash = data => createHash('sha256').update(data).digest()
 const HEADER = 40, RECORD = 6, MIN = 1024, MAX_BLOCK = 65536
@@ -43,7 +44,10 @@ function plan(x,span,minimum) {
   return cost<whole.cost ? {left,right,cost} : whole
 }
 
-function blocks(x) {
+// Skip uncut single-region candidates in fast mode. The whole-file selector
+// already tries these transforms with less framing.
+function blocks(x,search='aligned') {
+  check(search==='aligned' || search==='fast')
   check(x instanceof Uint8Array && x.length>0 && x.length<=MAX)
   const minimum=x.length<=65536 ? MIN : x.length<=2097152 ? 4096 : 16384
   const header=Buffer.alloc(HEADER)
@@ -65,7 +69,18 @@ function blocks(x) {
     parts.push(record,node.body)
   }
   for (let i=0;i<x.length;i+=MAX_BLOCK) {
-    emit(plan(x.subarray(i,i+MAX_BLOCK),MAX_BLOCK,minimum))
+    const region=x.subarray(i,i+MAX_BLOCK)
+    if (search==='aligned') {
+      emit(plan(region,MAX_BLOCK,minimum))
+      continue
+    }
+    const cuts=boundaries(region)
+    if (x.length<=MAX_BLOCK && !cuts.length) return null
+    let start=0
+    for (const end of [...cuts,region.length]) {
+      emit(leaf(region.subarray(start,end)))
+      start=end
+    }
   }
   return Buffer.concat(parts)
 }
@@ -112,10 +127,15 @@ async function decode(packet) {
 }
 
 async function encode(x,options) {
-  const whole=await dx2.encode(x,options)
-  if (x.length<=MIN) return whole
-  const candidate=blocks(x)
-  return candidate.length<whole.length ? candidate : whole
+  const search=options?.search ?? 'aligned'
+  check(['aligned','fast','best'].includes(search))
+  let best=await dx2.encode(x,options)
+  if (x.length<=MIN) return best
+  for (const strategy of search==='best' ? ['aligned','fast'] : [search]) {
+    const candidate=blocks(x,strategy)
+    if (candidate && candidate.length<best.length) best=candidate
+  }
+  return best
 }
 module.exports={encode,decode,blocks,records}
 if (require.main===module) dx2.main(module.exports).catch(e=>{console.error(e.message);process.exitCode=1})

@@ -109,14 +109,18 @@ module.exports = {encode,decode,trials,presets,widths,transform,main}
 
 async function main(codec=module.exports) {
   const fs = require('node:fs')
-  const [cmd,src,dest,flag,...rest] = process.argv.slice(2)
+  const [cmd,src,dest,...flags] = process.argv.slice(2)
   const packing = cmd==='pack'
-  check((packing || cmd==='restore') && src && dest && !rest.length &&
-    (flag===undefined || (packing && flag==='--no-presets')),
-    'Expected pack INPUT OUTPUT [--no-presets] or restore INPUT OUTPUT')
+  const allowed = codec.blocks ? ['--no-presets','--fast','--best'] : ['--no-presets']
+  check((packing || cmd==='restore') && src && dest &&
+    flags.every(f=>packing && allowed.includes(f)) && new Set(flags).size===flags.length &&
+    !(flags.includes('--fast') && flags.includes('--best')),
+    'Expected pack INPUT OUTPUT [--no-presets]'+(codec.blocks?' [--fast | --best]':'')+' or restore INPUT OUTPUT')
+  const options = {presets:!flags.includes('--no-presets'),
+    search:flags.includes('--fast')?'fast':flags.includes('--best')?'best':'aligned'}
   check(fs.statSync(src).size <= core.MAX*(packing?1:2),'Input too large')
   const input = fs.readFileSync(src)
-  const output = packing ? await codec.encode(input,{presets:!flag}) : await codec.decode(input)
+  const output = packing ? await codec.encode(input,options) : await codec.decode(input)
   if (packing) check((await codec.decode(output)).equals(input),'Round trip failed')
   fs.writeFileSync(dest,output,{flag:'wx'})
   console.log(packing ? output.toString('ascii',0,3) : 'Verified',output.length,'bytes')

@@ -7,6 +7,8 @@ const assert = require('node:assert/strict')
 
 async function run() {
   assert(process.argv[2],'Pass the dx2_planes executable path')
+  const search=process.argv[3] ?? 'aligned'
+  assert(['fast','aligned'].includes(search))
   const x=Buffer.alloc(MAX)
   let seed=340
   for (let i=0;i<x.length;i++) {
@@ -18,7 +20,7 @@ async function run() {
   const start=performance.now()
   const whole=await dx2.encode(x)
   const mid=performance.now()
-  const blocks=dx3.blocks(x)
+  const blocks=dx3.blocks(x,search)
   const end=performance.now()
   assert.deepEqual(await dx3.decode(blocks),x)
   const native=spawnSync(process.argv[2],[],{input:blocks,maxBuffer:MAX+1024})
@@ -26,7 +28,7 @@ async function run() {
   assert.equal(native.status,0)
   assert.deepEqual(native.stdout,x)
   await assert.rejects(dx3.encode(Buffer.alloc(MAX+1)))
-  console.log({source:x.length,whole:whole.length,blocks:blocks.length,
+  console.log({search,source:x.length,whole:whole.length,blocks:blocks.length,
     records:[...dx3.records(blocks)].length,wholeMs:mid-start,blocksMs:end-mid,
     peakKiB:process.resourceUsage().maxRSS})
 }
