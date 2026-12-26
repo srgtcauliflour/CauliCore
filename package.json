@@ -7,7 +7,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node tests/smoke.cjs && node tests/vectors.cjs && node tests/lab.cjs && node experiments/d2.cjs --check",
+    "test": "node tests/smoke.cjs && node tests/vectors.cjs && node tests/lab.cjs && node experiments/d2.cjs --check && node tests/dx2.cjs && node experiments/evaluate.cjs --check",
     "lab": "node tools/lab.cjs"
   }
 }
