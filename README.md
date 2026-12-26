@@ -76,3 +76,15 @@ The native CLI accepts the same options plus `--legacy` on pack for older Foldca
 - `python3 tools/dictionary.py` regenerates the D1 table. New dictionaries must have a separate version.
 
 The bytes are unencrypted. SHA-256 verifies reconstructed content against the supplied digest. It cannot authenticate the sender. The format omits filenames, permissions and timestamps. Preserve the original until verification succeeds.
+
+## Try the experimental binary transforms
+
+With Node 20+ and a fresh output path, try a file up to 16 MiB. Keep your original. Both ends need this checkout to read DX2 packets. For the usual FC1 compatibility, use the standard CLI above.
+
+~~~sh
+node experiments/dx2.cjs pack input.bin trial.bin --no-presets
+node experiments/dx2.cjs restore trial.bin copy.bin
+node experiments/evaluate.cjs
+~~~
+
+The experimental tool tries reversible byte grouping and prediction, checks the result byte for byte before saving, and prints the selected format. It keeps FC1 on ties. Omit `--no-presets` to include three experimental dictionaries. The final command prints [per-file results](RESULTS.md#dx2-binary-transforms-and-compact-presets) as JSON. No app, reference file or network is required. DX2 is a binary research format and may change.
