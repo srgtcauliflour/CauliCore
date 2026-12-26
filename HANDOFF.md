@@ -8,12 +8,14 @@ This document describes the [reviewed implementation at c628744](https://github.
 
 **The objective is to make an exact file reappear on a disconnected device from the smallest practical description.** The strongest test is a recipient with only the agreed software and a code they could carry on paper. A second, explicitly labelled option can exploit material the recipient already owns. The user calls the experience “digital teleportation”.
 
-The next high-value experiment is a **versioned D2 dictionary evaluated on unfamiliar files**. First preserve examples that every current decoder must read. Then measure whether larger shared knowledge actually saves bytes once installation, identification and fallback costs are counted. Keep standalone reconstruction moving alongside dictionary research.
+**26 December 2026 update.** [Frozen vectors](tests/fc1.json) landed on the working branch at [d04af3e](https://github.com/srgtcauliflour/CauliCore/commit/d04af3eccc2c813e275a8d5bcffbb6164745484b). [Windows, macOS and Linux passed](https://github.com/srgtcauliflour/CauliCore/actions/runs/51899440142). The subsequent [D2 pilot](RESULTS.md#d2-preset-dictionary-pilot) saved 20 bytes across 14 synthetic files with fallback and required 2,433 installed bytes. D1 and production FC1 are unchanged. Next, compare compact domain tables using a development split and reserve fresh source families for final evaluation.
+
+Run `npm test`, `node tests/interop.cjs build/caulicore` and `node experiments/d2.cjs`. Linux direct C builds and Node 24 passed locally, including 15 fixed packets, 30 rejection cases, 100 generated interop cases and 14 pilot round trips. [The vector runner](tests/vectors.cjs) derives failures from fixed packets, checks native output ceilings and verifies no output file on rejection. Null denotes absent reference and an empty hex string denotes a supplied empty file. Keep the checked-in code strings fixed across encoder changes. Historical binaries, physical mobile devices, native D2 and isolated per-codec memory remain untested.
 
 | If you have… | Start with… |
 |---|---|
 | Five minutes | Run the quick check in §3. Read the mode table and the integration contract. |
-| One development session | Save cross-language test vectors and build the benchmark split in §9. No new wire mode is needed for this work. |
+| One development session | Run the frozen vectors and pilot. Extend §9 with independent evaluation families. |
 | A new compression idea | Compare full output size, memory, decode time and exactness against the existing selector. Retain failures and neutral cases. |
 | A failure from an older app | Capture the original capsule, decoder build, reference requirements and size limits. Decode the unchanged input before trying to regenerate it. |
 | A request to change cameras, colours or frame handling | Work in [CauliGlyph](https://github.com/srgtcauliflour/CauliGlyph). Pass only bytes between projects. |
@@ -210,4 +212,4 @@ Plan a bounded-memory reader and writer with incremental verification, staging, 
 - Add positive and negative tests with each mode. Recheck both language directions, printable round trips and selection overhead. Rerun the sibling example when changing the byte interface.
 - Keep [README](README.md), format descriptions, generated files, benchmarks and this handoff aligned with actual behaviour. Record the last verified commit, commands, results, hardware gaps and first unfinished experiment. Keep historical numbers labelled.
 - There is no licence file in the reviewed tree. Confirm the owner's intended licence before making licensing claims or distributing third-party training material. The package is marked private for npm publication.
-- **Suggested next change:** add the frozen vector suite and held-out benchmark manifest. Use them to evaluate the first candidate D2 table without changing the public FC1 decoder.
+- **Suggested next change** — compare domain presets and byte-plane predictors with the pilot, retaining failures and counting identification overhead. Keep experimental packets outside FC1.

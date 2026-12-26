@@ -68,8 +68,9 @@ The native CLI accepts the same options plus `--legacy` on pack for older Foldca
 
 ## Verification
 
-- `npm test` runs JavaScript and simulated lab checks.
-- `node tests/interop.cjs ./caulicore` exercises all eight modes between C and JavaScript.
+- `npm test` runs JavaScript, frozen FC1, simulated lab and experimental dictionary checks.
+- `node tests/interop.cjs ./caulicore` checks both readers against [fixed FC1 examples](tests/fc1.json) and exercises all eight modes between C and JavaScript.
+- `node experiments/d2.cjs` prints the [D2 pilot](RESULTS.md#d2-preset-dictionary-pilot) as JSON. The prototype runs separately from the shipped codec.
 - `python3 tests/bench.py ./caulicore` measures sizes with Python 3.9+.
 - `python3 examples/one_to_many.py ./caulicore` tests one repair code against several local copies.
 - `python3 tools/dictionary.py` regenerates the D1 table. New dictionaries must have a separate version.

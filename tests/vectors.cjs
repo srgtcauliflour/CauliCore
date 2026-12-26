@@ -96,7 +96,11 @@ async function main() {
     ['sextet',empty.slice(0,-1)]
   ]
   for (const [name,input,error='invalid',base=null] of cases) {
-    await assert.rejects(async()=>decode(input,base),e=>errors[error][1].test(e.message) || (name==='sextet' && e.name==='InvalidCharacterError') || (name==='stream short' && e.code==='Z_BUF_ERROR'),name)
+    // atob and DecompressionStream can surface runtime-specific exceptions.
+    await assert.rejects(async()=>decode(input,base), e =>
+      errors[error][1].test(e.message) ||
+      (name==='sextet' && e.name==='InvalidCharacterError') ||
+      (name==='stream short' && e.code==='Z_BUF_ERROR'), name)
     native(input,base,core.MAX,null,error)
   }
   console.log('PASS', vectors.length, 'frozen vectors and', cases.length, 'rejections in', cli?'JS and C':'JS')
