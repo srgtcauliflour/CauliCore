@@ -74,7 +74,7 @@ python3 examples/one_to_many.py build/caulicore
 
 Use a current CMake with CTest's `--test-dir` option, or run CTest inside the build directory. Python 3.9+ is only needed for the Python experiments. Multi-configuration builds may place the Windows executable at `build/Release/caulicore.exe`. The [workflow](.github/workflows/test.yml) shows the vcpkg triplet and actual test commands. On a Unix-like system a direct build also works with `cc -O2 -std=c11 src/*.c -lz -o caulicore`.
 
-**CI snapshot.** The [implementation run](https://github.com/srgtcauliflour/CauliCore/actions/runs/51870238181) showed Windows and Ubuntu passing. The macOS job was queued at the start of this handoff. Check the linked run for its eventual result. A queued runner gives no evidence of a codec failure. The workflow builds per-platform artifacts with the CLI and lab. There is no implied package-registry release.
+**CI snapshot.** The [verified handoff run](https://github.com/srgtcauliflour/CauliCore/actions/runs/51871511911) passed on Windows, Ubuntu and macOS using the reviewed implementation. The workflow builds per-platform artifacts with the CLI and lab. There is no implied package-registry release.
 
 ## 4. Where to work
 
