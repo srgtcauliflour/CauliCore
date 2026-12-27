@@ -4,11 +4,40 @@ The [C adapter](transfermate.h) pairs CauliCore with the [tested TransferMate co
 
 ```sh
 cmake -S . -B build-adapter -DTRANSFERMATE_ROOT="$PWD/../TransferMate" -DCMAKE_BUILD_TYPE=Release
-cmake --build build-adapter --target transfermate_tests
-ctest --test-dir build-adapter -R '^transfermate$' -V
+cmake --build build-adapter --target transfermate_tests large_tests caulishare
+ctest --test-dir build-adapter -R '^transfermate' -V
 ```
 
 For the [synthetic media comparison](../RESULTS.md#already-compressed-files-and-transfermate), run `python3 experiments/media.py` and `build-adapter/transfermate_tests build/media/*`. The test helper accepts extra files up to 4 MiB each. The adapter also supports larger files using the original streaming path.
+
+## Large files
+
+Build as above or use the caulishare artifact for your OS from the adapter CI jobs. Make the extracted binary executable with `chmod +x caulishare` if needed. Each command below expects a fresh output path.
+
+```sh
+# Existing TransferMate receiver
+build-adapter/caulishare pack video.mp4 compatible.txt
+# Receiver with both TC1 and TC2 support
+build-adapter/caulishare pack video.mp4 transfer.txt --tc2
+# Allow up to 5 GiB of restored output
+build-adapter/caulishare restore transfer.txt recovered.mp4 --max 5368709120
+```
+
+The CLI uses the original basename in the code and only writes to an explicit output path. `--max` is mandatory for restore. Choose a limit based on expected size and free space. Send the complete text file, including its prefix. This adds no network dependency. A large text file still needs a physical transfer channel.
+
+| Receiver | Sender API | Selection |
+|---|---|---|
+| Existing or unknown | `cc_tm_encode` with false | TM2 |
+| TC1 only | `cc_tm_encode` with true | TM2 or TC1 up to 4 MiB, then TM2 |
+| TC1 and TC2 | `cc_tm_encode_large` | Compare TC1 up to 4 MiB or TC2 above 4 MiB through 64 GiB with TM2. Above 64 GiB keep TM2. |
+
+These cutoffs apply to the original file. The separate whole-buffer C FC1 and JavaScript APIs keep their previous limits. A TC2 reader must also support the sender's TM2 methods. Prefer the default for already compressed media when a second pass is unlikely to help.
+
+**Storage planning.** Staging uses an unlinked temporary file per stream. Set `TMPDIR` to a private writable directory on a disk with ample space, particularly if the system temporary directory is RAM-backed. Encoding may simultaneously hold the baseline text, binary records and candidate text. For incompressible inputs allow roughly 3.5 times the original size in staging space plus headroom. Restore may require around twice the original size in addition to the incoming code. Local memory measurements exclude filesystem cache and temporary storage. Hosts must check free space and handle cancellation and disk errors.
+
+**TC2 draft.** The prefix is `TC2.`, 16 lowercase hex digits of original size, and a dot. The following TM2 code carries the original basename and a sequence of records. Each record is a four-byte little-endian packet length and one independent binary FC1 packet. Each represents exactly 1 MiB of output except a possible shorter final record. The encoder uses `fc_quick`. TM2 checks the ordered stream and name. The decoder enforces the caller's original size limit, caps the inner stream at original size plus 44 bytes per record, verifies each packet against its expected output length, rejects trailing bytes and returns only a fully verified file. Callbacks can cancel between chunks.
+
+**Validation.** Run `build-adapter/large_tests --stress` for the optional 4 GiB plus 17 byte test. The test writes the synthetic source in the working directory and releases it before restore. On Linux it verified 4,294,967,313 bytes with 8,656 KiB peak process RSS. The deliberately repetitive data compressed to 17,639 characters. A separate 64 MiB random input produced 83,886,202 characters and selected byte-identical TM2. The 64 GiB policy ceiling has not been exercised end to end. No phone measurements yet.
 
 ## Host contract
 
@@ -16,7 +45,7 @@ For the [synthetic media comparison](../RESULTS.md#already-compressed-files-and-
 - Provide a stable seekable binary stream and a UTF-8 basename. The adapter seeks to the beginning. The caller retains the input. Supply valid output pointers. Close the returned temporary file after use. Never use a header alone to create an output path.
 - Call `cc_tm_encode` with `supports_tc1=false` for existing TransferMate or unknown receivers. Only enable TC1 for a recipient explicitly known to support it and the sender's TM2 methods. The adapter has no discovery or network protocol. Apple TM2 can use LZMA, which the Linux TMCodec cannot read.
 - Use `cc_tm_inspect` for an untrusted preview of original size and filename. Apply the host's storage, expansion and filename policies. Call `cc_tm_decode` with the allowed original byte count. Recheck the returned metadata before export. On failure no stream is returned. On success it is rewound and verified. The caller still needs collision-safe file creation, protected storage and cleanup.
-- Pass a progress callback to cancel by returning false. Counts are per phase and may restart for the inner packet. FC1 computation is synchronous and cannot be interrupted inside a single native call. Run on a worker. The 4 MiB trial cutoff limits original size only. Temporary disk use, scratch buffers and runtime overhead need device measurements.
+- Pass a progress callback to cancel by returning false. Counts are per phase and may restart for the inner packet. FC1 computation is synchronous and cannot be interrupted inside a single native call. Run on a worker. The 4 MiB TC1 trial cutoff limits original size only. Temporary disk use, scratch buffers and runtime overhead need device measurements.
 
 ## TC1 draft wire format
 

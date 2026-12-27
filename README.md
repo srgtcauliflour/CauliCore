@@ -170,4 +170,4 @@ Experimental Node DX3–DX5 encoders now reuse identical block trials within a s
 
 ### Optional TransferMate adapter
 
-The [native adapter](adapters/README.md) reads TM1, TM2 and experimental TC1. It sends ordinary TM2 by default. For explicitly compatible receivers it compares the complete filename-preserving codes and chooses TC1 only when smaller, up to 4 MiB. Existing TransferMate builds cannot read TC1. See [integration status](STATUS.md).
+The [native adapter](adapters/README.md) reads TM1, TM2, TC1 and TC2. The optional `caulishare` tool defaults to TM2 for existing TransferMate users. For upgraded receivers, `--tc2` tries CauliCore up to 64 GiB and keeps TM2 whenever it is smaller or tied. The largest verified local round trip is 4 GiB plus 17 bytes. TransferMate on iPhone still requires TM2. See [large-file usage and staging requirements](adapters/README.md#large-files) and [integration status](STATUS.md).

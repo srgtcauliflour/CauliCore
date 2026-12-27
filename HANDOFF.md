@@ -1,6 +1,6 @@
 # CauliCore engineering handoff
 
-**Owner** [SrgtCauliflour](https://github.com/srgtcauliflour) · **Repository** [CauliCore](https://github.com/srgtcauliflour/CauliCore) · **Snapshot** 26 December 2026 · **Package** 0.3.0
+**Owner** [SrgtCauliflour](https://github.com/srgtcauliflour) · **Repository** [CauliCore](https://github.com/srgtcauliflour/CauliCore) · **Snapshot** 28 December 2026 · **Package** 0.3.0
 
 This document describes the [reviewed implementation at c628744](https://github.com/srgtcauliflour/CauliCore/tree/c6287441c7a87fd4b64dd13821253719fdd1608e). The handoff itself came later. Check the current branch, changes since this revision and [Actions](https://github.com/srgtcauliflour/CauliCore/actions) before resuming.
 
@@ -8,7 +8,11 @@ This document describes the [reviewed implementation at c628744](https://github.
 
 **The objective is to make an exact file reappear on a disconnected device from the smallest practical description.** The strongest test is a recipient with only the agreed software and a code they could carry on paper. A second, explicitly labelled option can exploit material the recipient already owns. The user calls the experience “digital teleportation”.
 
-**Current milestone** — [a95659c](https://github.com/srgtcauliflour/CauliCore/commit/a95659cc2d7358c3f7e4c7b5305d07e39b02c772) adds the optional [TransferMate adapter](adapters/README.md). [CI](https://github.com/srgtcauliflour/CauliCore/actions/runs/51940604217) checks it against the pinned TransferMate checkout. See [status](STATUS.md). No TransferMate source changed. Existing builds omit this target unless TRANSFERMATE_ROOT is set.
+**Current milestone** — [61549e7](https://github.com/srgtcauliflour/CauliCore/commit/61549e7f9d860ba801197c92a3b15d76f0c21b50) adds [TC2 and caulishare](adapters/README.md#large-files). [CI](https://github.com/srgtcauliflour/CauliCore/actions/runs/52117645178). Explicitly upgraded receivers can use 1 MiB independent FC1 records through 64 GiB. The legacy boolean API never emits TC2. TransferMate itself is unchanged. Use the default TM2 path for current phones.
+
+A Linux stress test restored 4 GiB plus 17 bytes exactly. A 64 MiB random file kept TM2. Use a disk-backed TMPDIR and budget staging space separately from RAM. Test high-entropy media and low storage on physical devices before enabling large trials by default.
+
+**Previous milestone** — [a95659c](https://github.com/srgtcauliflour/CauliCore/commit/a95659cc2d7358c3f7e4c7b5305d07e39b02c772) adds the optional [TransferMate adapter](adapters/README.md). [CI](https://github.com/srgtcauliflour/CauliCore/actions/runs/51940604217) checks it against the pinned TransferMate checkout. See [status](STATUS.md). No TransferMate source changed. Existing builds omit this target unless TRANSFERMATE_ROOT is set.
 
 Unknown recipients get TM2. Explicitly compatible recipients can get TC1 when smaller, up to 4 MiB of original data. Both codes carry the original name. Linux tests cover TM1, exact TM2 fallback, damaged outer and inner data, UTF-8, cancellation, limits and intentional FC1 files. The optional generated media suite and GCC address and undefined behaviour checks passed locally with leak detection disabled. Never pass just the inner TM2 part to the app. The TC1 wrapper signals a second decode.
 
