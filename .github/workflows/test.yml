@@ -55,5 +55,12 @@ jobs:
           path: upstream
           persist-credentials: false
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTRANSFERMATE_ROOT="$PWD/upstream"
-      - run: cmake --build build --target transfermate_tests
-      - run: ctest --test-dir build -R '^transfermate$' -V
+      - run: cmake --build build --target transfermate_tests large_tests caulishare
+      - run: ctest --test-dir build -R '^transfermate' -V
+      - name: Verify large-file CLI
+        run: bash tests/share.sh build/caulishare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caulishare-${{ matrix.os }}
+          path: build/caulishare
+          if-no-files-found: error
